@@ -1,7 +1,7 @@
 import Mathlib
 
 /-!
-# Mixed-Household-Size Herd Immunity: Unconditional Formalization (Milestone 1)
+# Mixed-Household-Size Herd Immunity: Unconditional Formalization (Milestones 1 & 2)
 
 Unconditional Lean 4 (`v4.33.1` / Mathlib `v4.33.1`) formalization of the household
 SIR threshold equations of Ball, Critcher, Neal & Sirl (*J. Math. Biol.* 87 (2023) 83)
@@ -14,17 +14,29 @@ Credits and relation to prior work:
 - The mixed-size extension for Binomial, Poisson, and Negative Binomial (`0 < r ≤ 1`)
   housemate laws was formulated informally by drdedge in PR #1245 (with conditional
   Lean crossing lemmas only for the two infinite-support cases). Here all three
-  families are proved **unconditionally** from the model recurrences `beta`, `mu`,
+  families — plus the general large-`λ_L` limit criterion, the general small-`λ_L`
+  dispersion dichotomy, and the complete Negative Binomial `r > 1` phase transition —
+  are proved **unconditionally** from the model recurrences `beta`, `mu`,
   `finalSizeProb`, and `InfectiousPeriod`, with no assumed weight identities.
 
 Main theorems (zero `sorry`, standard axioms `[propext, Classical.choice, Quot.sound]`):
-- `mixed_herd_immunity_exists_unique`: existence, uniqueness, and equal-mass threshold
+- `mixed_exists_unique`: existence, uniqueness, and equal-mass threshold
   comparison bridge for any `HousemateLaw` with finite mean and positive mass on `m ≥ 1`.
 - `binomial_hd_gt_hc`: `hC < h̃_D` for `M ~ Binomial(m, a)`, `m ≥ 1`, `0 < a ≤ 1`.
 - `common_size_hd_gt_hc`: Conjecture 4.12 for all `n ≥ 2` (corollary at `a = 1`).
 - `poisson_hd_gt_hc`: `hC < h̃_D` for `M ~ Poisson(b)`, `b > 0`.
 - `negbin_le_one_hd_lt_hc`: `h̃_D < hC` for `M ~ NegBin(r, b)`, `b > 0`, `0 < r ≤ 1`.
 - `logarithmic_hd_lt_hc`: strict reversal for logarithmic household sizes (`r = 1`).
+- `large_lamL_limit_criterion`: universal `λ_L → ∞` sign/equality criterion for arbitrary
+  `M` and `T` via `infRU M (zeroMass T) (λ_G * E[T_I]) (1 - infSurv M (zeroMass T) π_∞)` vs `1`.
+- `large_lamL_negbin_gt`: `hC < h̃_D` for sufficiently large `λ_L`, for all `r > 1`, `b > 0`,
+  any `T` (including `P(T_I = 0) > 0`), and any `λ_G > 0` with `λ_G * E[T_I] * (1 + (1 - q₀) r b) > 1`.
+- `negbin_one_limit_eq`: for `r = 1`, `h̃_D < hC` for all `λ_L > 0` and `|h̃_D - hC| → 0` as `λ_L → ∞`.
+- `small_lamL_dispersion_dichotomy`: for any `M` with finite third moment, any `T`, and
+  `λ_G * E[T_I] > 1`, `Var(M) > E[M]` gives `h̃_D < hC` and `Var(M) < E[M]` gives `hC < h̃_D`
+  for all sufficiently small `λ_L > 0`.
+- `negbin_gt_one_phase_transition`: for every `r > 1`, `b > 0`, `T`, and `λ_G * E[T_I] > 1`,
+  `h̃_D < hC` for sufficiently small `λ_L > 0` and `hC < h̃_D` for sufficiently large `λ_L`.
 -/
 
 namespace Bio.HouseholdMixed
@@ -44,8 +56,8 @@ noncomputable def beta (φ : ℝ → ℝ) (lamL : ℝ) : ℕ → ℝ
   termination_by k => k
   decreasing_by exact (Finset.mem_Ico.mp i.2).2
 
-/-- Mean size `μ_m` of a local epidemic started by one infection in a household
-with `m` susceptible members. -/
+/-- Mean size `μ_m` of a local epidemic started by one index infection in a household
+of total size `m` (1 index infective plus `m - 1` susceptibles). -/
 noncomputable def mu (φ : ℝ → ℝ) (lamL : ℝ) (m : ℕ) : ℝ :=
   if m = 0 then 0
   else (m : ℝ) - ∑ k ∈ Finset.Ico 1 m,
@@ -2305,5 +2317,2698 @@ theorem logarithmic_hd_lt_hc {b : ℝ} (hb : 0 < b) (T : InfectiousPeriod)
     MixedHerdLt (negbinLaw 1 b one_pos hb) (laplace T) (mean T) lamL lamG :=
   negbin_le_one_hd_lt_hc one_pos le_rfl hb T hl hg hR
 
-end Bio.HouseholdMixed
 
+/-!
+### Section 6: Universal large-`λ_L` limit criterion & Negative Binomial `r ≥ 1` asymptotics
+
+For any `T : InfectiousPeriod`, let `q₀ = zeroMass T = (T.law {0}).toReal ∈ [0, 1)`.
+As `λ_L → ∞`, `laplace T (k * λ_L) → q₀` for every `k ≥ 1`, so
+`G (U (laplace T) λ_L) j 1 → (1 - q₀)^j`. Defining the thinned housemate PGF
+`thinnedPGF M q₀ x = ∑' m, M.pmf m * (q₀ + (1 - q₀) * x)^m`, `infSurv M q₀ x = x * F_q(x)`,
+`infRDI`, and `infRU`:
+
+For any `π_∞ ∈ (0, 1)` with `infRDI M q₀ B π_∞ = 1` (unique by `infRDI_strictMono`),
+`large_lamL_limit_criterion` proves `1 < mixedRstar` eventually and:
+- `infRU M q₀ B (1 - infSurv M q₀ π_∞) < 1 → ∀ᶠ λ_L in atTop, ∀ hC πHat, ..., hC < h̃_D`.
+- `1 < infRU M q₀ B (1 - infSurv M q₀ π_∞) → ∀ᶠ λ_L in atTop, ∀ hC πHat, ..., h̃_D < hC`.
+- `infRU M q₀ B (1 - infSurv M q₀ π_∞) = 1 → ∀ ε > 0, ∀ᶠ λ_L in atTop, ∀ hC πHat, ..., |h̃_D - hC| < ε`.
+
+In particular, for `M ~ NegBin(r, b)` with `r > 1` (any `b > 0`, any `T`, any `λ_G > 0` with
+`λ_G * E[T_I] * (1 + (1 - q₀) * r * b) > 1`), `large_lamL_negbin_gt` yields `MixedHerdGt`
+for all sufficiently large `λ_L`; while at `r = 1`, `negbin_one_limit_eq` yields
+`MixedHerdLt` for all `λ_L > 0` together with `|h̃_D - hC| → 0` as `λ_L → ∞` (note `hRinf`
+implies `1 < mixedRstar` eventually via `large_lamL_limit_criterion`).
+-/
+
+/-- The point mass at zero `q₀ = P(T_I = 0) ∈ [0, 1)`. -/
+noncomputable def zeroMass (T : InfectiousPeriod) : ℝ :=
+  (T.law {0}).toReal
+
+lemma zeroMass_nonneg (T : InfectiousPeriod) : 0 ≤ zeroMass T := ENNReal.toReal_nonneg
+
+lemma zeroMass_lt_one (T : InfectiousPeriod) : zeroMass T < 1 := by
+  have := T.isProb
+  have hdisj : Disjoint ({0} : Set ℝ) {t : ℝ | 0 < t} :=
+    Set.disjoint_left.mpr fun t ht1 ht2 => by simp at ht1; linarith [Set.mem_ofPred_eq.mp ht2]
+  have hunion : T.law ({0} ∪ {t : ℝ | 0 < t}) ≤ 1 := by
+    calc T.law ({0} ∪ {t : ℝ | 0 < t}) ≤ T.law Set.univ := measure_mono (Set.subset_univ _)
+      _ = 1 := measure_univ
+  rw [measure_union hdisj (measurableSet_lt measurable_const measurable_id)] at hunion
+  have hpos := law_pos_measure T
+  have hlt : T.law {0} < 1 := by
+    by_contra hcon
+    have hge : 1 ≤ T.law {0} := not_lt.mp hcon
+    have htop : T.law {0} ≠ ⊤ := measure_ne_top _ _
+    have : 1 + T.law {t : ℝ | 0 < t} ≤ 1 := le_trans (add_le_add hge le_rfl) hunion
+    have : T.law {t : ℝ | 0 < t} = 0 := by
+      have := ENNReal.toReal_mono ENNReal.one_ne_top this
+      rw [ENNReal.toReal_add ENNReal.one_ne_top (measure_ne_top _ _), ENNReal.toReal_one] at this
+      have hnn : 0 ≤ (T.law {t : ℝ | 0 < t}).toReal := ENNReal.toReal_nonneg
+      exact (ENNReal.toReal_eq_zero_iff _).mp (by linarith) |>.resolve_right (measure_ne_top _ _)
+    exact hpos.ne' this
+  unfold zeroMass
+  exact (ENNReal.toReal_lt_toReal (measure_ne_top _ _) ENNReal.one_ne_top).mpr hlt |>.trans_eq ENNReal.toReal_one
+
+/-- `laplace T (k * lamL) → P(T_I = 0)` as `lamL → ∞` for every `k ≥ 1`. -/
+lemma tendsto_laplace_atTop (T : InfectiousPeriod) {k : ℕ} (hk : 1 ≤ k) :
+    Tendsto (fun lamL : ℝ => laplace T ((k : ℝ) * lamL)) atTop (nhds (zeroMass T)) := by
+  have := T.isProb
+  let F : ℝ → ℝ → ℝ := fun lamL t => Real.exp (-((k : ℝ) * lamL * t))
+  let f : ℝ → ℝ := Set.indicator {0} (fun _ => (1 : ℝ))
+  have hdom : Tendsto (fun lamL : ℝ => ∫ t, F lamL t ∂T.law) atTop (nhds (∫ t, f t ∂T.law)) := by
+    refine tendsto_integral_filter_of_dominated_convergence (bound := fun _ => (1 : ℝ)) ?_ ?_ (integrable_const 1) ?_
+    · refine Eventually.of_forall fun lamL => (by fun_prop : Continuous (F lamL)).aestronglyMeasurable
+    · filter_upwards [Filter.eventually_ge_atTop (0 : ℝ)] with lamL hlam
+      filter_upwards [T.nonneg] with t ht
+      rw [Real.norm_of_nonneg (Real.exp_pos _).le]
+      have hnn : 0 ≤ (k : ℝ) * lamL * t := mul_nonneg (mul_nonneg (Nat.cast_nonneg k) hlam) ht
+      exact Real.exp_le_one_iff.mpr (by linarith)
+    · filter_upwards [T.nonneg] with t ht
+      rcases ht.eq_or_lt with rfl | htpos
+      · change Tendsto (fun lamL : ℝ => Real.exp (-((k : ℝ) * lamL * 0))) atTop (nhds (Set.indicator {0} (fun _ => (1 : ℝ)) 0))
+        simp only [mul_zero, neg_zero, Real.exp_zero, Set.indicator_of_mem (Set.mem_singleton (0 : ℝ))]
+        exact tendsto_const_nhds
+      · have hne : t ≠ 0 := htpos.ne'
+        have hnot : t ∉ ({0} : Set ℝ) := Set.mem_singleton_iff.not.mpr hne
+        change Tendsto (fun lamL : ℝ => Real.exp (-((k : ℝ) * lamL * t))) atTop
+          (nhds (Set.indicator {0} (fun _ => (1 : ℝ)) t))
+        rw [Set.indicator_of_notMem hnot]
+        have hlin : Tendsto (fun lamL : ℝ => -((k : ℝ) * lamL * t)) atTop atBot := by
+          have hpos : 0 < (k : ℝ) * t := mul_pos (by exact_mod_cast hk) htpos
+          exact tendsto_neg_atTop_atBot.comp ((tendsto_id.const_mul_atTop hpos).congr fun x => by dsimp only [id_eq]; ring)
+        exact (Real.tendsto_exp_atBot.comp hlin).congr fun _ => rfl
+  have hf_int : ∫ t, f t ∂T.law = zeroMass T := by
+    simp only [f, zeroMass, integral_indicator_const (1 : ℝ) (measurableSet_singleton (0 : ℝ)),
+      smul_eq_mul, mul_one, Measure.real]
+  rw [hf_int] at hdom
+  exact hdom
+
+/-- `G (U (laplace T) lamL) j 1 → (1 - zeroMass T)^j` as `lamL → ∞`. -/
+lemma tendsto_G_atTop (T : InfectiousPeriod) (j : ℕ) :
+    Tendsto (fun lamL : ℝ => G (U (laplace T) lamL) j 1) atTop (nhds ((1 - zeroMass T) ^ j)) := by
+  induction j using Nat.strong_induction_on with
+  | _ j ih =>
+    have heq : (fun lamL : ℝ => G (U (laplace T) lamL) j 1) =
+        fun lamL : ℝ => 1 - ∑ i ∈ range j, (j.choose i : ℝ) *
+          U (laplace T) lamL i ^ (j - i) * G (U (laplace T) lamL) i 1 := by
+      ext lamL; rw [G_eq, one_pow]
+    rw [heq]
+    have hlim : Tendsto (fun lamL : ℝ => 1 - ∑ i ∈ range j, (j.choose i : ℝ) *
+          U (laplace T) lamL i ^ (j - i) * G (U (laplace T) lamL) i 1) atTop
+        (nhds (1 - ∑ i ∈ range j, (j.choose i : ℝ) *
+          zeroMass T ^ (j - i) * (1 - zeroMass T) ^ i)) := by
+      refine tendsto_const_nhds.sub (tendsto_finsetSum _ fun i hi => ?_)
+      have h1 : Tendsto (fun lamL : ℝ => U (laplace T) lamL i) atTop (nhds (zeroMass T)) :=
+        tendsto_laplace_atTop T (Nat.succ_pos i)
+      exact ((h1.pow (j - i)).const_mul _).mul (ih i (mem_range.mp hi))
+    have hval : 1 - ∑ i ∈ range j, (j.choose i : ℝ) *
+        zeroMass T ^ (j - i) * (1 - zeroMass T) ^ i = (1 - zeroMass T) ^ j := by
+      have hg := G_eq (fun _ => zeroMass T) j 1
+      rw [G_const, one_pow] at hg
+      convert hg.symm using 2
+      refine sum_congr rfl fun i _ => ?_
+      rw [G_const]
+    rwa [hval] at hlim
+
+/-- Helper: `∑ j ∈ range (m + 1), (j + 1) * C(m, j) * a^j * q^(m - j) = (a + q)^m + m * a * (a + q)^(m - 1)`. -/
+lemma sum_succ_choose_pow (m : ℕ) (a q : ℝ) :
+    ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * ((m.choose j : ℝ) * a ^ j * q ^ (m - j)) =
+      (a + q) ^ m + (m : ℝ) * a * (a + q) ^ (m - 1) := by
+  have h1 : ∑ j ∈ range (m + 1), (m.choose j : ℝ) * a ^ j * q ^ (m - j) = (a + q) ^ m := by
+    rw [add_pow]; exact sum_congr rfl fun j _ => by ring
+  have h2 : ∑ j ∈ range (m + 1), (j : ℝ) * ((m.choose j : ℝ) * a ^ j * q ^ (m - j)) =
+      (m : ℝ) * a * (a + q) ^ (m - 1) := by
+    cases m with
+    | zero => simp
+    | succ m =>
+      rw [sum_range_succ']
+      simp only [Nat.cast_zero, zero_mul, add_zero, Nat.add_sub_cancel, add_pow, mul_sum]
+      refine sum_congr rfl fun j _ => ?_
+      have hc := choose_shift m j
+      rw [pow_succ a j, Nat.add_sub_add_right]
+      push_cast
+      linear_combination (a ^ j * a * q ^ (m - j)) * hc
+  have hsplit : ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * ((m.choose j : ℝ) * a ^ j * q ^ (m - j)) =
+      (∑ j ∈ range (m + 1), (j : ℝ) * ((m.choose j : ℝ) * a ^ j * q ^ (m - j))) +
+      ∑ j ∈ range (m + 1), (m.choose j : ℝ) * a ^ j * q ^ (m - j) := by
+    rw [← sum_add_distrib]; exact sum_congr rfl fun j _ => by ring
+  rw [hsplit, h1, h2]; ring
+
+/-- Thinned housemate PGF `F_q(x) = ∑' m, M.pmf m * (q + (1 - q) * x)^m`. -/
+noncomputable def thinnedPGF (M : HousemateLaw) (q x : ℝ) : ℝ :=
+  ∑' m : ℕ, M.pmf m * (q + (1 - q) * x) ^ m
+
+/-- Unscaled derivative `∑' m, M.pmf m * m * (q + (1 - q) * x)^(m - 1)`. -/
+noncomputable def thinnedPGFDerivRaw (M : HousemateLaw) (q x : ℝ) : ℝ :=
+  ∑' m : ℕ, M.pmf m * (m : ℝ) * (q + (1 - q) * x) ^ (m - 1)
+
+/-- Population mean number of housemates `E[M]`. -/
+noncomputable def meanM (M : HousemateLaw) : ℝ :=
+  ∑' m : ℕ, (m : ℝ) * M.pmf m
+
+/-- Second factorial moment `E[M (M - 1)]`. -/
+noncomputable def factM2 (M : HousemateLaw) : ℝ :=
+  ∑' m : ℕ, (m : ℝ) * ((m : ℝ) - 1) * M.pmf m
+
+/-- Variance `Var(M) = E[M^2] - (E[M])^2`. -/
+noncomputable def varM (M : HousemateLaw) : ℝ :=
+  (∑' m : ℕ, (m : ℝ) ^ 2 * M.pmf m) - meanM M ^ 2
+
+/-- Limiting surviving fraction `p_∞(x) = x * F_q(x)` as `lamL → ∞`. -/
+noncomputable def infSurv (M : HousemateLaw) (q x : ℝ) : ℝ :=
+  x * thinnedPGF M q x
+
+/-- Limiting disease-induced threshold `R_{DI,∞}(x)` as `lamL → ∞`. -/
+noncomputable def infRDI (M : HousemateLaw) (q B x : ℝ) : ℝ :=
+  B * (x * thinnedPGF M q x + (1 - q) * x ^ 2 * thinnedPGFDerivRaw M q x)
+
+/-- Limiting vaccine-induced threshold `R_{U,∞}(c)` as `lamL → ∞`. -/
+noncomputable def infRU (M : HousemateLaw) (q B c : ℝ) : ℝ :=
+  B * (1 - c) * (1 + (1 - c) * (1 - q) * meanM M)
+
+/-- Pointwise convergence of `mixedSurv`, `mixedRDI`, `mixedRU` to `infSurv`, `infRDI`, `infRU` as `lamL → ∞`. -/
+lemma tendsto_mixedSurv_atTop (M : HousemateLaw) (T : InfectiousPeriod) {x : ℝ}
+    (hx : 0 ≤ x) (hx1 : x ≤ 1) :
+    Tendsto (fun lamL : ℝ => mixedSurv M (laplace T) lamL x) atTop (nhds (infSurv M (zeroMass T) x)) := by
+  set q := zeroMass T
+  have hq0 : 0 ≤ q := zeroMass_nonneg T
+  have hq1 : q < 1 := zeroMass_lt_one T
+  have hrow : ∀ lamL > 0, mixedSurv M (laplace T) lamL x = ∑' m : ℕ, M.pmf m * Pf (U (laplace T) lamL) m x :=
+    fun lamL _ => tsum_congr fun m => by rw [infectedFrac_eq _ _ _ m (laplace_zero T), sub_sub_cancel]; rfl
+  have hlim_sum : Tendsto (fun lamL : ℝ => ∑' m : ℕ, M.pmf m * Pf (U (laplace T) lamL) m x) atTop
+      (nhds (∑' m : ℕ, M.pmf m * (x * (q + (1 - q) * x) ^ m))) := by
+    refine tendsto_tsum_of_dominated_convergence M.summable_pmf ?_ ?_
+    · intro m
+      have hPf : Tendsto (fun lamL : ℝ => Pf (U (laplace T) lamL) m x) atTop
+          (nhds (∑ j ∈ range (m + 1), (m.choose j : ℝ) * q ^ (m - j) * (1 - q) ^ j * x ^ (j + 1))) := by
+        unfold Pf w
+        refine tendsto_finsetSum _ fun j _ => ?_
+        exact (((tendsto_laplace_atTop T (Nat.succ_pos j)).pow (m - j)).const_mul _).mul
+          (tendsto_G_atTop T j) |>.mul_const _
+      have hval : ∑ j ∈ range (m + 1), (m.choose j : ℝ) * q ^ (m - j) * (1 - q) ^ j * x ^ (j + 1) =
+          x * (q + (1 - q) * x) ^ m := by
+        rw [add_comm q, add_pow, mul_sum]
+        refine sum_congr rfl fun j _ => by rw [mul_pow, pow_succ]; ring
+      rw [hval] at hPf
+      exact hPf.const_mul (M.pmf m)
+    · filter_upwards [Filter.eventually_gt_atTop (0 : ℝ)] with lamL hlam m
+      have hu : ∀ j, 0 < U (laplace T) lamL j := fun j => laplace_pos T (by positivity)
+      have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hlam
+      have hanti : Antitone (U (laplace T) lamL) := fun i j hij =>
+        laplace_anti T (by positivity) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hlam.le)
+      rw [Real.norm_of_nonneg (mul_nonneg (M.nonneg m) (Pf_nonneg hu hu1 hanti m hx))]
+      have := Pf_le_one hu hu1 hanti m hx hx1
+      have := M.nonneg m; nlinarith
+  have heq_lim : (∑' m : ℕ, M.pmf m * (x * (q + (1 - q) * x) ^ m)) = infSurv M q x := by
+    unfold infSurv thinnedPGF
+    rw [← tsum_mul_left]; exact tsum_congr fun m => by ring
+  rw [heq_lim] at hlim_sum
+  exact hlim_sum.congr' (by filter_upwards [Filter.eventually_gt_atTop (0 : ℝ)] with lamL hlam; exact (hrow lamL hlam).symm)
+
+lemma tendsto_mixedRDI_atTop (M : HousemateLaw) (T : InfectiousPeriod) {lamG x : ℝ}
+    (hg : 0 < lamG) (hx : 0 ≤ x) (hx1 : x ≤ 1) :
+    Tendsto (fun lamL : ℝ => mixedRDI M (laplace T) (mean T) lamL lamG x) atTop
+      (nhds (infRDI M (zeroMass T) (lamG * mean T) x)) := by
+  set q := zeroMass T
+  set B := lamG * mean T
+  have hB : 0 < B := mul_pos hg T.mean_pos
+  have hq0 : 0 ≤ q := zeroMass_nonneg T
+  have hq1 : q < 1 := zeroMass_lt_one T
+  have hrow : ∀ lamL > 0, mixedRDI M (laplace T) (mean T) lamL lamG x =
+      ∑' m : ℕ, M.pmf m * (B * Ef (U (laplace T) lamL) m x) :=
+    fun lamL _ => tsum_congr fun m => by rw [RDI_eq _ _ _ _ _ m]; rfl
+  have hlim_sum : Tendsto (fun lamL : ℝ => ∑' m : ℕ, M.pmf m * (B * Ef (U (laplace T) lamL) m x)) atTop
+      (nhds (∑' m : ℕ, M.pmf m * (B * (x * (q + (1 - q) * x) ^ m + (1 - q) * x ^ 2 * (m : ℝ) * (q + (1 - q) * x) ^ (m - 1))))) := by
+    refine tendsto_tsum_of_dominated_convergence (M.summable_succ.mul_right B) ?_ ?_
+    · intro m
+      have hEf : Tendsto (fun lamL : ℝ => Ef (U (laplace T) lamL) m x) atTop
+          (nhds (∑ j ∈ range (m + 1), ((j : ℝ) + 1) * ((m.choose j : ℝ) * q ^ (m - j) * (1 - q) ^ j * x ^ (j + 1)))) := by
+        unfold Ef w
+        refine tendsto_finsetSum _ fun j _ => ?_
+        exact (((((tendsto_laplace_atTop T (Nat.succ_pos j)).pow (m - j)).const_mul _).mul
+          (tendsto_G_atTop T j)).mul_const _).const_mul _
+      have hval : ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * ((m.choose j : ℝ) * q ^ (m - j) * (1 - q) ^ j * x ^ (j + 1)) =
+          x * (q + (1 - q) * x) ^ m + (1 - q) * x ^ 2 * (m : ℝ) * (q + (1 - q) * x) ^ (m - 1) := by
+        have hs := sum_succ_choose_pow m ((1 - q) * x) q
+        have hfac : ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * ((m.choose j : ℝ) * q ^ (m - j) * (1 - q) ^ j * x ^ (j + 1)) =
+            x * ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * ((m.choose j : ℝ) * ((1 - q) * x) ^ j * q ^ (m - j)) := by
+          rw [mul_sum]; refine sum_congr rfl fun j _ => by rw [mul_pow, pow_succ]; ring
+        rw [hfac, hs, add_comm ((1 - q) * x) q]; ring
+      rw [hval] at hEf
+      exact (hEf.const_mul B).const_mul (M.pmf m)
+    · filter_upwards [Filter.eventually_gt_atTop (0 : ℝ)] with lamL hlam m
+      have hu : ∀ j, 0 < U (laplace T) lamL j := fun j => laplace_pos T (by positivity)
+      have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hlam
+      have hanti : Antitone (U (laplace T) lamL) := fun i j hij =>
+        laplace_anti T (by positivity) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hlam.le)
+      rw [Real.norm_of_nonneg (mul_nonneg (M.nonneg m) (mul_nonneg hB.le (Ef_nonneg hu hu1 hanti m hx)))]
+      have hle := Ef_le hu hu1 hanti m hx hx1
+      have hpmf := M.nonneg m
+      have : B * Ef (U (laplace T) lamL) m x ≤ B * ((m : ℝ) + 1) := mul_le_mul_of_nonneg_left hle hB.le
+      calc M.pmf m * (B * Ef (U (laplace T) lamL) m x)
+          ≤ M.pmf m * (B * ((m : ℝ) + 1)) := mul_le_mul_of_nonneg_left this hpmf
+        _ = M.pmf m * ((m : ℝ) + 1) * B := by ring
+  have hs1 : Summable (fun m : ℕ => M.pmf m * (q + (1 - q) * x) ^ m) :=
+    Summable.of_nonneg_of_le (fun m => mul_nonneg (M.nonneg m) (pow_nonneg (by nlinarith) m))
+      (fun m => by
+        have h1 : (q + (1 - q) * x) ^ m ≤ 1 := pow_le_one₀ (by nlinarith) (by nlinarith)
+        have := M.nonneg m; nlinarith) M.summable_pmf
+  have hs2 : Summable (fun m : ℕ => M.pmf m * (m : ℝ) * (q + (1 - q) * x) ^ (m - 1)) :=
+    Summable.of_nonneg_of_le (fun m => mul_nonneg (mul_nonneg (M.nonneg m) (Nat.cast_nonneg m)) (pow_nonneg (by nlinarith) _))
+      (fun m => by
+        have h1 : (q + (1 - q) * x) ^ (m - 1) ≤ 1 := pow_le_one₀ (by nlinarith) (by nlinarith)
+        have h2 : 0 ≤ M.pmf m * (m : ℝ) := mul_nonneg (M.nonneg m) (Nat.cast_nonneg m)
+        exact mul_le_of_le_one_right h2 h1) (M.summable_mean.congr fun m => by ring)
+  have heq_lim : (∑' m : ℕ, M.pmf m * (B * (x * (q + (1 - q) * x) ^ m + (1 - q) * x ^ 2 * (m : ℝ) * (q + (1 - q) * x) ^ (m - 1)))) =
+      infRDI M q B x := by
+    unfold infRDI thinnedPGF thinnedPGFDerivRaw
+    have hsplit : (fun m : ℕ => M.pmf m * (B * (x * (q + (1 - q) * x) ^ m + (1 - q) * x ^ 2 * (m : ℝ) * (q + (1 - q) * x) ^ (m - 1)))) =
+        fun m : ℕ => (B * x) * (M.pmf m * (q + (1 - q) * x) ^ m) +
+          (B * (1 - q) * x ^ 2) * (M.pmf m * (m : ℝ) * (q + (1 - q) * x) ^ (m - 1)) := by
+      ext m; ring
+    rw [hsplit, (hs1.mul_left _).tsum_add (hs2.mul_left _), tsum_mul_left, tsum_mul_left]; ring
+  rw [heq_lim] at hlim_sum
+  exact hlim_sum.congr' (by filter_upwards [Filter.eventually_gt_atTop (0 : ℝ)] with lamL hlam; exact (hrow lamL hlam).symm)
+
+lemma tendsto_mixedRU_atTop (M : HousemateLaw) (T : InfectiousPeriod) {lamG c : ℝ}
+    (hg : 0 < lamG) (hc : 0 ≤ c) (hc1 : c ≤ 1) :
+    Tendsto (fun lamL : ℝ => mixedRU M (laplace T) (mean T) lamL lamG c) atTop
+      (nhds (infRU M (zeroMass T) (lamG * mean T) c)) := by
+  set q := zeroMass T
+  set B := lamG * mean T
+  have hB : 0 < B := mul_pos hg T.mean_pos
+  have hq0 : 0 ≤ q := zeroMass_nonneg T
+  have hq1 : q < 1 := zeroMass_lt_one T
+  have hrow : ∀ lamL > 0, mixedRU M (laplace T) (mean T) lamL lamG c =
+      ∑' m : ℕ, M.pmf m * (B * ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * vw (U (laplace T) lamL) m c j) :=
+    fun lamL _ => tsum_congr fun m => by rw [RU_eq _ _ _ _ _ m]
+  have hlim_sum : Tendsto (fun lamL : ℝ => ∑' m : ℕ, M.pmf m * (B * ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * vw (U (laplace T) lamL) m c j)) atTop
+      (nhds (∑' m : ℕ, M.pmf m * (B * ((1 - c) * (1 + (m : ℝ) * (1 - c) * (1 - q)))))) := by
+    refine tendsto_tsum_of_dominated_convergence (M.summable_succ.mul_right B) ?_ ?_
+    · intro m
+      have hvw : Tendsto (fun lamL : ℝ => ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * vw (U (laplace T) lamL) m c j) atTop
+          (nhds (∑ j ∈ range (m + 1), ((j : ℝ) + 1) * ((m.choose j : ℝ) * (1 - q) ^ j *
+            ((1 - c) ^ (j + 1) * (c + (1 - c) * q) ^ (m - j))))) := by
+        unfold vw
+        refine tendsto_finsetSum _ fun j _ => ?_
+        have h1 : Tendsto (fun lamL : ℝ => (1 - c) ^ (j + 1) * (c + (1 - c) * U (laplace T) lamL j) ^ (m - j)) atTop
+            (nhds ((1 - c) ^ (j + 1) * (c + (1 - c) * q) ^ (m - j))) :=
+          ((tendsto_const_nhds.add ((tendsto_laplace_atTop T (Nat.succ_pos j)).const_mul _)).pow _).const_mul _
+        exact (((tendsto_G_atTop T j).const_mul _).mul h1).const_mul _
+      have hval : ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * ((m.choose j : ℝ) * (1 - q) ^ j *
+            ((1 - c) ^ (j + 1) * (c + (1 - c) * q) ^ (m - j))) =
+          (1 - c) * (1 + (m : ℝ) * (1 - c) * (1 - q)) := by
+        have hs := sum_succ_choose_pow m ((1 - q) * (1 - c)) (c + (1 - c) * q)
+        have hsum1 : (1 - q) * (1 - c) + (c + (1 - c) * q) = 1 := by ring
+        rw [hsum1, one_pow, one_pow] at hs
+        have hfac : ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * ((m.choose j : ℝ) * (1 - q) ^ j *
+            ((1 - c) ^ (j + 1) * (c + (1 - c) * q) ^ (m - j))) =
+            (1 - c) * ∑ j ∈ range (m + 1), ((j : ℝ) + 1) *
+              ((m.choose j : ℝ) * ((1 - q) * (1 - c)) ^ j * (c + (1 - c) * q) ^ (m - j)) := by
+          rw [mul_sum]; refine sum_congr rfl fun j _ => by rw [mul_pow, pow_succ]; ring
+        rw [hfac, hs]; ring
+      rw [hval] at hvw
+      exact (hvw.const_mul B).const_mul (M.pmf m)
+    · filter_upwards [Filter.eventually_gt_atTop (0 : ℝ)] with lamL hlam m
+      have hu : ∀ j, 0 < U (laplace T) lamL j := fun j => laplace_pos T (by positivity)
+      have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hlam
+      have hanti : Antitone (U (laplace T) lamL) := fun i j hij =>
+        laplace_anti T (by positivity) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hlam.le)
+      rw [Real.norm_of_nonneg (mul_nonneg (M.nonneg m) (mul_nonneg hB.le (vw_moment_nonneg hu hu1 hanti m hc hc1)))]
+      have hle := vw_moment_le hu hu1 hanti m hc hc1
+      have hpmf := M.nonneg m
+      have : B * ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * vw (U (laplace T) lamL) m c j ≤ B * ((m : ℝ) + 1) :=
+        mul_le_mul_of_nonneg_left hle hB.le
+      calc M.pmf m * (B * ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * vw (U (laplace T) lamL) m c j)
+          ≤ M.pmf m * (B * ((m : ℝ) + 1)) := mul_le_mul_of_nonneg_left this hpmf
+        _ = M.pmf m * ((m : ℝ) + 1) * B := by ring
+  have heq_lim : (∑' m : ℕ, M.pmf m * (B * ((1 - c) * (1 + (m : ℝ) * (1 - c) * (1 - q))))) = infRU M q B c := by
+    unfold infRU meanM
+    have hsplit : (fun m : ℕ => M.pmf m * (B * ((1 - c) * (1 + (m : ℝ) * (1 - c) * (1 - q))))) =
+        fun m : ℕ => (B * (1 - c)) * M.pmf m + (B * (1 - c) ^ 2 * (1 - q)) * ((m : ℝ) * M.pmf m) := by
+      ext m; ring
+    rw [hsplit, (M.summable_pmf.mul_left _).tsum_add (M.summable_mean.mul_left _),
+      tsum_mul_left, tsum_mul_left, M.sum_one]; ring
+  rw [heq_lim] at hlim_sum
+  exact hlim_sum.congr' (by filter_upwards [Filter.eventually_gt_atTop (0 : ℝ)] with lamL hlam; exact (hrow lamL hlam).symm)
+
+lemma meanM_pos (M : HousemateLaw) : 0 < meanM M := by
+  obtain ⟨m₀, hm₀1, hm₀pos⟩ := M.has_pos
+  unfold meanM
+  exact lt_of_lt_of_le (mul_pos (by exact_mod_cast hm₀1) hm₀pos)
+    (M.summable_mean.le_tsum m₀ fun m _ => mul_nonneg (Nat.cast_nonneg m) (M.nonneg m))
+
+lemma thinnedPGF_pos (M : HousemateLaw) {q x : ℝ} (hq0 : 0 ≤ q) (hq1 : q < 1) (hx : 0 < x) (hx1 : x ≤ 1) :
+    0 < thinnedPGF M q x := by
+  obtain ⟨m₀, _, hm₀pos⟩ := M.has_pos
+  have hs : Summable (fun m : ℕ => M.pmf m * (q + (1 - q) * x) ^ m) :=
+    Summable.of_nonneg_of_le (fun m => mul_nonneg (M.nonneg m) (pow_nonneg (by nlinarith) m))
+      (fun m => by
+        have := M.nonneg m
+        have hpos : 0 < q + (1 - q) * x := by nlinarith
+        have hle : (q + (1 - q) * x) ^ m ≤ 1 := pow_le_one₀ hpos.le (by nlinarith)
+        nlinarith) M.summable_pmf
+  unfold thinnedPGF
+  exact lt_of_lt_of_le (mul_pos hm₀pos (pow_pos (by nlinarith) m₀))
+    (hs.le_tsum m₀ fun m _ => mul_nonneg (M.nonneg m) (pow_nonneg (by nlinarith) m))
+
+lemma infSurv_mono (M : HousemateLaw) {q x y : ℝ} (hq0 : 0 ≤ q) (hq1 : q < 1)
+    (hx : 0 ≤ x) (hxy : x ≤ y) (hy1 : y ≤ 1) :
+    infSurv M q x ≤ infSurv M q y := by
+  have hs : ∀ z ∈ Set.Icc (0 : ℝ) 1, Summable (fun m : ℕ => M.pmf m * (q + (1 - q) * z) ^ m) :=
+    fun z hz => Summable.of_nonneg_of_le (fun m => mul_nonneg (M.nonneg m) (pow_nonneg (by nlinarith [hz.1]) m))
+      (fun m => by
+        have := M.nonneg m
+        have hle : (q + (1 - q) * z) ^ m ≤ 1 := pow_le_one₀ (by nlinarith [hz.1]) (by nlinarith [hz.2])
+        nlinarith) M.summable_pmf
+  unfold infSurv thinnedPGF
+  have hF : (∑' m : ℕ, M.pmf m * (q + (1 - q) * x) ^ m) ≤ ∑' m : ℕ, M.pmf m * (q + (1 - q) * y) ^ m :=
+    (hs x ⟨hx, hxy.trans hy1⟩).tsum_le_tsum (fun m => mul_le_mul_of_nonneg_left
+      (pow_le_pow_left₀ (by nlinarith) (by nlinarith) m) (M.nonneg m)) (hs y ⟨hx.trans hxy, hy1⟩)
+  exact mul_le_mul hxy hF (tsum_nonneg fun m => mul_nonneg (M.nonneg m) (pow_nonneg (by nlinarith) m)) (hx.trans hxy)
+
+lemma infRDI_strictMono (M : HousemateLaw) {q B x y : ℝ} (hq0 : 0 ≤ q) (hq1 : q < 1) (hB : 0 < B)
+    (hx : 0 ≤ x) (hxy : x < y) (hy1 : y ≤ 1) :
+    infRDI M q B x < infRDI M q B y := by
+  obtain ⟨m₀, hm₀1, hm₀pos⟩ := M.has_pos
+  have hs1 : ∀ z ∈ Set.Icc (0 : ℝ) 1, Summable (fun m : ℕ => M.pmf m * (q + (1 - q) * z) ^ m) :=
+    fun z hz => Summable.of_nonneg_of_le (fun m => mul_nonneg (M.nonneg m) (pow_nonneg (by nlinarith [hz.1]) m))
+      (fun m => by
+        have := M.nonneg m
+        have hle : (q + (1 - q) * z) ^ m ≤ 1 := pow_le_one₀ (by nlinarith [hz.1]) (by nlinarith [hz.2])
+        nlinarith) M.summable_pmf
+  have hs2 : ∀ z ∈ Set.Icc (0 : ℝ) 1, Summable (fun m : ℕ => M.pmf m * (m : ℝ) * (q + (1 - q) * z) ^ (m - 1)) :=
+    fun z hz => Summable.of_nonneg_of_le (fun m => mul_nonneg (mul_nonneg (M.nonneg m) (Nat.cast_nonneg m)) (pow_nonneg (by nlinarith [hz.1]) _))
+      (fun m => by
+        have h2 : 0 ≤ M.pmf m * (m : ℝ) := mul_nonneg (M.nonneg m) (Nat.cast_nonneg m)
+        have hle : (q + (1 - q) * z) ^ (m - 1) ≤ 1 := pow_le_one₀ (by nlinarith [hq0, hq1, hz.1, hz.2]) (by nlinarith [hq0, hq1, hz.1, hz.2])
+        exact mul_le_of_le_one_right h2 hle) (M.summable_mean.congr fun m => by ring)
+  have h1 : x * thinnedPGF M q x < y * thinnedPGF M q y := by
+    unfold thinnedPGF
+    have hF_le : (∑' m : ℕ, M.pmf m * (q + (1 - q) * x) ^ m) ≤ ∑' m : ℕ, M.pmf m * (q + (1 - q) * y) ^ m :=
+      (hs1 x ⟨hx, hxy.le.trans hy1⟩).tsum_le_tsum (fun m => mul_le_mul_of_nonneg_left
+        (pow_le_pow_left₀ (by nlinarith) (by nlinarith) m) (M.nonneg m)) (hs1 y ⟨hx.trans hxy.le, hy1⟩)
+    have hFy_pos : 0 < ∑' m : ℕ, M.pmf m * (q + (1 - q) * y) ^ m :=
+      lt_of_lt_of_le (mul_pos hm₀pos (pow_pos (by nlinarith) m₀))
+        ((hs1 y ⟨hx.trans hxy.le, hy1⟩).le_tsum m₀ fun m _ => mul_nonneg (M.nonneg m) (pow_nonneg (by nlinarith) m))
+    calc x * (∑' m : ℕ, M.pmf m * (q + (1 - q) * x) ^ m)
+        ≤ x * (∑' m : ℕ, M.pmf m * (q + (1 - q) * y) ^ m) := mul_le_mul_of_nonneg_left hF_le hx
+      _ < y * (∑' m : ℕ, M.pmf m * (q + (1 - q) * y) ^ m) := mul_lt_mul_of_pos_right hxy hFy_pos
+  have h2 : x ^ 2 * thinnedPGFDerivRaw M q x ≤ y ^ 2 * thinnedPGFDerivRaw M q y := by
+    unfold thinnedPGFDerivRaw
+    have hF_le : (∑' m : ℕ, M.pmf m * (m : ℝ) * (q + (1 - q) * x) ^ (m - 1)) ≤
+        ∑' m : ℕ, M.pmf m * (m : ℝ) * (q + (1 - q) * y) ^ (m - 1) :=
+      (hs2 x ⟨hx, hxy.le.trans hy1⟩).tsum_le_tsum (fun m => mul_le_mul_of_nonneg_left
+        (pow_le_pow_left₀ (by nlinarith) (by nlinarith) _) (mul_nonneg (M.nonneg m) (Nat.cast_nonneg m)))
+        (hs2 y ⟨hx.trans hxy.le, hy1⟩)
+    exact mul_le_mul (pow_le_pow_left₀ hx hxy.le 2) hF_le
+      (tsum_nonneg fun m => mul_nonneg (mul_nonneg (M.nonneg m) (Nat.cast_nonneg m)) (pow_nonneg (by nlinarith) _))
+      (by positivity)
+  unfold infRDI
+  have : (1 - q) * x ^ 2 * thinnedPGFDerivRaw M q x ≤ (1 - q) * y ^ 2 * thinnedPGFDerivRaw M q y := by
+    have := mul_le_mul_of_nonneg_left h2 (show 0 ≤ 1 - q by linarith); linarith
+  exact mul_lt_mul_of_pos_left (by linarith) hB
+
+lemma infRU_strictAnti (M : HousemateLaw) {q B c d : ℝ} (hq1 : q < 1) (hB : 0 < B)
+    (hc : 0 ≤ c) (hcd : c < d) (hd : d ≤ 1) :
+    infRU M q B d < infRU M q B c := by
+  have _ := hc
+  have hm := meanM_pos M
+  unfold infRU
+  have h1 : 0 ≤ 1 - d := by linarith
+  have hfac1 : 1 - d < 1 - c := by linarith
+  have hqpos : 0 < (1 - q) * meanM M := mul_pos (by linarith) hm
+  have hfac2 : 1 + (1 - d) * (1 - q) * meanM M < 1 + (1 - c) * (1 - q) * meanM M := by
+    have := mul_lt_mul_of_pos_right hfac1 hqpos; linarith
+  have hprod : (1 - d) * (1 + (1 - d) * (1 - q) * meanM M) < (1 - c) * (1 + (1 - c) * (1 - q) * meanM M) :=
+    calc (1 - d) * (1 + (1 - d) * (1 - q) * meanM M)
+        ≤ (1 - d) * (1 + (1 - c) * (1 - q) * meanM M) := mul_le_mul_of_nonneg_left hfac2.le (by linarith)
+      _ < (1 - c) * (1 + (1 - c) * (1 - q) * meanM M) := mul_lt_mul_of_pos_right hfac1 (by
+          have : 0 ≤ (1 - c) * ((1 - q) * meanM M) := mul_nonneg (by linarith) hqpos.le
+          linarith)
+  rw [mul_assoc B, mul_assoc B]
+  exact mul_lt_mul_of_pos_left hprod hB
+
+lemma infRDI_continuousOn (M : HousemateLaw) {q B : ℝ} (hq0 : 0 ≤ q) (hq1 : q < 1) :
+    ContinuousOn (infRDI M q B) (Set.Icc 0 1) := by
+  have hc1 : ContinuousOn (thinnedPGF M q) (Set.Icc 0 1) :=
+    continuousOn_tsum (fun m => by fun_prop) M.summable_pmf fun m x hx => by
+      rw [Real.norm_of_nonneg (mul_nonneg (M.nonneg m) (pow_nonneg (by nlinarith [hx.1]) m))]
+      have hle : (q + (1 - q) * x) ^ m ≤ 1 := pow_le_one₀ (by nlinarith [hx.1]) (by nlinarith [hx.2])
+      have := M.nonneg m; nlinarith
+  have hc2 : ContinuousOn (thinnedPGFDerivRaw M q) (Set.Icc 0 1) :=
+    continuousOn_tsum (fun m => by fun_prop) M.summable_mean fun m x hx => by
+      rw [Real.norm_of_nonneg (mul_nonneg (mul_nonneg (M.nonneg m) (Nat.cast_nonneg m)) (pow_nonneg (by nlinarith [hx.1]) _))]
+      have hle : (q + (1 - q) * x) ^ (m - 1) ≤ 1 := pow_le_one₀ (by nlinarith [hx.1]) (by nlinarith [hx.2])
+      have h2 : 0 ≤ M.pmf m * (m : ℝ) := mul_nonneg (M.nonneg m) (Nat.cast_nonneg m)
+      nlinarith
+  unfold infRDI
+  fun_prop (disch := assumption)
+
+/-- **Theorem (Universal large-`λ_L` herd-immunity limit and comparison criterion)**:
+for any `HousemateLaw` `M`, any `T : InfectiousPeriod` with `q = P(T_I = 0) < 1`, and any
+`λ_G > 0` with `B * (1 + (1 - q) * E[M]) > 1` (where `B = λ_G * E[T_I]`):
+1. `R_* > 1` eventually as `λ_L → ∞`.
+2. Letting `π_∞ ∈ (0, 1)` be the unique root of `infRDI M q B π_∞ = 1` and
+   `p_∞ = π_∞ * F_q(π_∞)`, if `infRU M q B (1 - p_∞) < 1` then eventually
+   `h_C(λ_L) < h̃_D(λ_L)`; if `1 < infRU M q B (1 - p_∞)` then eventually
+   `h̃_D(λ_L) < h_C(λ_L)`; and if `infRU M q B (1 - p_∞) = 1` then
+   `h̃_D(λ_L) - h_C(λ_L) → 0`. -/
+theorem large_lamL_limit_criterion (M : HousemateLaw) (T : InfectiousPeriod) {lamG : ℝ}
+    (hg : 0 < lamG)
+    (hRinf : 1 < lamG * mean T * (1 + (1 - zeroMass T) * meanM M)) :
+    let q := zeroMass T
+    let B := lamG * mean T
+    (∀ᶠ lamL in atTop, 1 < mixedRstar M (laplace T) (mean T) lamL lamG) ∧
+    ∃ πInf : ℝ, πInf ∈ Set.Ioo (0 : ℝ) 1 ∧ infRDI M q B πInf = 1 ∧
+      let pInf := infSurv M q πInf
+      (infRU M q B (1 - pInf) < 1 →
+        ∀ᶠ lamL in atTop, ∀ hC πHat : ℝ,
+          hC ∈ Set.Ioo (0 : ℝ) 1 → mixedRU M (laplace T) (mean T) lamL lamG hC = 1 →
+          πHat ∈ Set.Ioo (0 : ℝ) 1 → mixedRDI M (laplace T) (mean T) lamL lamG πHat = 1 →
+          hC < 1 - mixedSurv M (laplace T) lamL πHat) ∧
+      (1 < infRU M q B (1 - pInf) →
+        ∀ᶠ lamL in atTop, ∀ hC πHat : ℝ,
+          hC ∈ Set.Ioo (0 : ℝ) 1 → mixedRU M (laplace T) (mean T) lamL lamG hC = 1 →
+          πHat ∈ Set.Ioo (0 : ℝ) 1 → mixedRDI M (laplace T) (mean T) lamL lamG πHat = 1 →
+          1 - mixedSurv M (laplace T) lamL πHat < hC) ∧
+      (infRU M q B (1 - pInf) = 1 →
+        ∀ ε > 0, ∀ᶠ lamL in atTop, ∀ hC πHat : ℝ,
+          hC ∈ Set.Ioo (0 : ℝ) 1 → mixedRU M (laplace T) (mean T) lamL lamG hC = 1 →
+          πHat ∈ Set.Ioo (0 : ℝ) 1 → mixedRDI M (laplace T) (mean T) lamL lamG πHat = 1 →
+          |(1 - mixedSurv M (laplace T) lamL πHat) - hC| < ε) := by
+  intro q B
+  have hB : 0 < B := mul_pos hg T.mean_pos
+  have hq0 : 0 ≤ q := zeroMass_nonneg T
+  have hq1 : q < 1 := zeroMass_lt_one T
+  have hRDI1 : infRDI M q B 1 = B * (1 + (1 - q) * meanM M) := by
+    unfold infRDI thinnedPGF thinnedPGFDerivRaw meanM
+    have h1 : (∑' m : ℕ, M.pmf m * (q + (1 - q) * 1) ^ m) = 1 := by
+      have : (fun m : ℕ => M.pmf m * (q + (1 - q) * 1) ^ m) = M.pmf := by ext m; simp
+      rw [this, M.sum_one]
+    have h2 : (∑' m : ℕ, M.pmf m * (m : ℝ) * (q + (1 - q) * 1) ^ (m - 1)) = ∑' m : ℕ, (m : ℝ) * M.pmf m :=
+      tsum_congr fun m => by simp [mul_comm]
+    rw [h1, h2]; ring
+  have hRDI0 : infRDI M q B 0 = 0 := by unfold infRDI; simp
+  have hRU_ev : ∀ c ∈ Set.Icc (0 : ℝ) 1,
+      Tendsto (fun lamL : ℝ => mixedRU M (laplace T) (mean T) lamL lamG c) atTop (nhds (infRU M q B c)) :=
+    fun c hc => tendsto_mixedRU_atTop M T hg hc.1 hc.2
+  have hRstar_ev : ∀ᶠ lamL in atTop, 1 < mixedRstar M (laplace T) (mean T) lamL lamG := by
+    have h0 := hRU_ev 0 ⟨le_rfl, zero_le_one⟩
+    have hRU0 : infRU M q B 0 = B * (1 + (1 - q) * meanM M) := by unfold infRU; ring
+    rw [hRU0] at h0
+    have hev := (tendsto_order.mp h0).1 1 hRinf
+    filter_upwards [hev, Filter.eventually_gt_atTop (0 : ℝ)] with lamL hlt hlam
+    have hRs_eq : mixedRstar M (laplace T) (mean T) lamL lamG =
+        mixedRU M (laplace T) (mean T) lamL lamG 0 := by
+      unfold mixedRstar mixedRU
+      refine tsum_congr fun m => ?_
+      congr 1
+      have h1 := RDI_eq (laplace T) (mean T) lamL lamG 1 m
+      have h2 := RU_eq (laplace T) (mean T) lamL lamG 0 m
+      have hE1 : Ef (U (laplace T) lamL) m 1 = mu (laplace T) lamL (m + 1) := by
+        rw [mu_succ, ← sum_succ_w, Ef]
+        exact sum_congr rfl fun j _ => by rw [one_pow, mul_one]
+      have hV0 : ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * vw (U (laplace T) lamL) m 0 j =
+          Ef (U (laplace T) lamL) m 1 := by
+        rw [Ef]; refine sum_congr rfl fun j _ => by
+          rw [vw, w, sub_zero, one_pow, one_mul, zero_add, one_mul]; ring
+      rw [h2, hV0, hE1, Rstar]; ring
+    rwa [hRs_eq]
+  obtain ⟨πInf, hπmem, hπeq⟩ := intermediate_value_Ioo (zero_le_one' ℝ) (infRDI_continuousOn M hq0 hq1)
+    (show (1 : ℝ) ∈ Set.Ioo (infRDI M q B 0) (infRDI M q B 1) by
+      rw [hRDI0, hRDI1]; exact ⟨one_pos, hRinf⟩)
+  -- Root convergence helper: πHat(lamL) → πInf, and hence 1 - mixedSurv(lamL, πHat) → 1 - pInf
+  have hpInf_pos : 0 < infSurv M q πInf := by
+    unfold infSurv
+    have hFpos : 0 < thinnedPGF M q πInf := by
+      obtain ⟨m₀, _, hm₀⟩ := M.has_pos
+      have hs : Summable (fun m : ℕ => M.pmf m * (q + (1 - q) * πInf) ^ m) :=
+        Summable.of_nonneg_of_le (fun m => mul_nonneg (M.nonneg m) (pow_nonneg (by nlinarith [hπmem.1]) m))
+          (fun m => by
+            have := M.nonneg m
+            have hle : (q + (1 - q) * πInf) ^ m ≤ 1 := pow_le_one₀ (by nlinarith [hπmem.1]) (by nlinarith [hπmem.2])
+            nlinarith) M.summable_pmf
+      exact lt_of_lt_of_le (mul_pos hm₀ (pow_pos (by nlinarith [hπmem.1]) m₀))
+        (hs.le_tsum m₀ fun m _ => mul_nonneg (M.nonneg m) (pow_nonneg (by nlinarith [hπmem.1]) m))
+    exact mul_pos hπmem.1 hFpos
+  have hpInf_lt : infSurv M q πInf < 1 := by
+    unfold infSurv
+    have hFle : thinnedPGF M q πInf ≤ 1 := by
+      calc thinnedPGF M q πInf ≤ ∑' m : ℕ, M.pmf m :=
+            (Summable.of_nonneg_of_le (fun m => mul_nonneg (M.nonneg m) (pow_nonneg (by nlinarith [hπmem.1]) m))
+              (fun m => by
+                have := M.nonneg m
+                have hle : (q + (1 - q) * πInf) ^ m ≤ 1 := pow_le_one₀ (by nlinarith [hπmem.1]) (by nlinarith [hπmem.2])
+                nlinarith) M.summable_pmf).tsum_le_tsum (fun m => by
+              have hle : (q + (1 - q) * πInf) ^ m ≤ 1 := pow_le_one₀ (by nlinarith [hπmem.1]) (by nlinarith [hπmem.2])
+              exact mul_le_of_le_one_right (M.nonneg m) hle) M.summable_pmf
+        _ = 1 := M.sum_one
+    linarith [mul_le_of_le_one_right hπmem.1.le (by linarith : thinnedPGF M q πInf ≤ 1), hπmem.2]
+  have hS_cont : ContinuousOn (infSurv M q) (Set.Icc 0 1) := by
+    have hc : ContinuousOn (thinnedPGF M q) (Set.Icc 0 1) :=
+      continuousOn_tsum (fun m => by fun_prop) M.summable_pmf fun m x hx => by
+        rw [Real.norm_of_nonneg (mul_nonneg (M.nonneg m) (pow_nonneg (by nlinarith [hx.1]) m))]
+        have hle : (q + (1 - q) * x) ^ m ≤ 1 := pow_le_one₀ (by nlinarith [hx.1]) (by nlinarith [hx.2])
+        have := M.nonneg m; nlinarith
+    exact continuousOn_id.mul hc
+  have hD_ev_bracket : ∀ x₁ x₂ : ℝ, 0 < x₁ → x₁ < πInf → πInf < x₂ → x₂ < 1 →
+      ∀ᶠ lamL in atTop, ∀ πHat : ℝ,
+        πHat ∈ Set.Ioo (0 : ℝ) 1 → mixedRDI M (laplace T) (mean T) lamL lamG πHat = 1 →
+        x₁ < πHat ∧ πHat < x₂ := by
+    intro x₁ x₂ hx1 hx1π hπx2 hx2
+    have hl1 : infRDI M q B x₁ < 1 := by rw [← hπeq]; exact infRDI_strictMono M hq0 hq1 hB hx1.le hx1π hπmem.2.le
+    have hl2 : 1 < infRDI M q B x₂ := by rw [← hπeq]; exact infRDI_strictMono M hq0 hq1 hB hπmem.1.le hπx2 hx2.le
+    have h1 := (tendsto_order.mp (tendsto_mixedRDI_atTop M T hg hx1.le (hx1π.trans hπmem.2).le)).2 1 hl1
+    have h2 := (tendsto_order.mp (tendsto_mixedRDI_atTop M T hg (hπmem.1.trans hπx2).le hx2.le)).1 1 hl2
+    filter_upwards [h1, h2, Filter.eventually_gt_atTop (0 : ℝ)] with lamL hlt1 hgt2 hlam πHat hπh heq
+    have hu : ∀ j, 0 < U (laplace T) lamL j := fun j => laplace_pos T (by positivity)
+    have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hlam
+    have hanti : Antitone (U (laplace T) lamL) := fun i j hij =>
+      laplace_anti T (by positivity) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hlam.le)
+    have hDmono : ∀ a b : ℝ, 0 ≤ a → a < b → b ≤ 1 →
+        mixedRDI M (laplace T) (mean T) lamL lamG a < mixedRDI M (laplace T) (mean T) lamL lamG b := by
+      intro a b ha hab hb
+      have hDs : ∀ z ∈ Set.Icc (0 : ℝ) 1, Summable (fun m : ℕ => M.pmf m * (B * Ef (U (laplace T) lamL) m z)) :=
+        fun z hz => Summable.of_nonneg_of_le
+          (fun m => mul_nonneg (M.nonneg m) (mul_nonneg hB.le (Ef_nonneg hu hu1 hanti m hz.1)))
+          (fun m => by
+            have := mul_le_mul_of_nonneg_left (Ef_le hu hu1 hanti m hz.1 hz.2) hB.le
+            have := mul_le_mul_of_nonneg_left this (M.nonneg m); linarith)
+          (M.summable_succ.mul_left B)
+      obtain ⟨m₀, _, hm₀⟩ := M.has_pos
+      have hrow : ∀ z, mixedRDI M (laplace T) (mean T) lamL lamG z =
+          ∑' m : ℕ, M.pmf m * (B * Ef (U (laplace T) lamL) m z) :=
+        fun z => tsum_congr fun m => by rw [RDI_eq _ _ _ _ _ m]; rfl
+      rw [hrow a, hrow b]
+      exact (hDs a ⟨ha, hab.le.trans hb⟩).tsum_lt_tsum (i := m₀)
+        (fun m => mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left (Ef_strictMono hu hu1 hanti m ha hab).le hB.le) (M.nonneg m))
+        (mul_lt_mul_of_pos_left (mul_lt_mul_of_pos_left (Ef_strictMono hu hu1 hanti m₀ ha hab) hB) hm₀)
+        (hDs b ⟨ha.trans hab.le, hb⟩)
+    constructor
+    · by_contra hc; rcases (not_lt.mp hc).lt_or_eq with h | h
+      · have := hDmono πHat x₁ hπh.1.le h (hx1π.trans hπmem.2).le; rw [heq] at this; linarith
+      · rw [← h, heq] at hlt1; exact lt_irrefl 1 hlt1
+    · by_contra hc; rcases (not_lt.mp hc).lt_or_eq with h | h
+      · have := hDmono x₂ πHat (hπmem.1.trans hπx2).le h hπh.2.le; rw [heq] at this; linarith
+      · rw [h, heq] at hgt2; exact lt_irrefl 1 hgt2
+  have hS_ev_bracket : ∀ s₁ s₂ : ℝ, s₁ < infSurv M q πInf → infSurv M q πInf < s₂ →
+      ∀ᶠ lamL in atTop, ∀ πHat : ℝ,
+        πHat ∈ Set.Ioo (0 : ℝ) 1 → mixedRDI M (laplace T) (mean T) lamL lamG πHat = 1 →
+        s₁ < mixedSurv M (laplace T) lamL πHat ∧ mixedSurv M (laplace T) lamL πHat < s₂ := by
+    intro s₁ s₂ hs1 hs2
+    have hcont := hS_cont.continuousAt (Icc_mem_nhds hπmem.1 hπmem.2)
+    have hnhd := hcont.eventually (Ioo_mem_nhds hs1 hs2)
+    obtain ⟨δ, hδ, hball⟩ := Metric.eventually_nhds_iff.mp hnhd
+    set x₁ := max (πInf / 2) (πInf - δ / 2)
+    set x₂ := min ((πInf + 1) / 2) (πInf + δ / 2)
+    have hx10 : 0 < x₁ := lt_of_lt_of_le (by linarith [hπmem.1]) (le_max_left _ _)
+    have hx1π : x₁ < πInf := max_lt (by linarith [hπmem.1]) (by linarith)
+    have hπx2 : πInf < x₂ := lt_min (by linarith [hπmem.2]) (by linarith)
+    have hx21 : x₂ < 1 := lt_of_le_of_lt (min_le_left _ _) (by linarith [hπmem.2])
+    have hx1d : dist x₁ πInf < δ := by
+      rw [Real.dist_eq, abs_of_neg (by linarith)]
+      have : πInf - δ / 2 ≤ x₁ := le_max_right _ _
+      linarith
+    have hx2d : dist x₂ πInf < δ := by
+      rw [Real.dist_eq, abs_of_pos (by linarith)]
+      have : x₂ ≤ πInf + δ / 2 := min_le_right _ _
+      linarith
+    have hS1 := (tendsto_order.mp (tendsto_mixedSurv_atTop M T hx10.le (hx1π.trans hπmem.2).le)).1 s₁ (hball hx1d).1
+    have hS2 := (tendsto_order.mp (tendsto_mixedSurv_atTop M T (hπmem.1.trans hπx2).le hx21.le)).2 s₂ (hball hx2d).2
+    filter_upwards [hD_ev_bracket x₁ x₂ hx10 hx1π hπx2 hx21, hS1, hS2, Filter.eventually_gt_atTop (0 : ℝ)]
+      with lamL hbr hlo hhi hlam πHat hπh heq
+    obtain ⟨hL, hU⟩ := hbr πHat hπh heq
+    have hu : ∀ j, 0 < U (laplace T) lamL j := fun j => laplace_pos T (by positivity)
+    have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hlam
+    have hanti : Antitone (U (laplace T) lamL) := fun i j hij =>
+      laplace_anti T (by positivity) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hlam.le)
+    have hSmono : ∀ a b : ℝ, 0 ≤ a → a ≤ b → b ≤ 1 →
+        mixedSurv M (laplace T) lamL a ≤ mixedSurv M (laplace T) lamL b := by
+      intro a b ha hab hb
+      have hPs : ∀ z ∈ Set.Icc (0 : ℝ) 1, Summable (fun m : ℕ => M.pmf m * Pf (U (laplace T) lamL) m z) :=
+        fun z hz => Summable.of_nonneg_of_le (fun m => mul_nonneg (M.nonneg m) (Pf_nonneg hu hu1 hanti m hz.1))
+          (fun m => by
+            have := Pf_le_one hu hu1 hanti m hz.1 hz.2; have := M.nonneg m; nlinarith) M.summable_pmf
+      have hrow : ∀ z, mixedSurv M (laplace T) lamL z = ∑' m : ℕ, M.pmf m * Pf (U (laplace T) lamL) m z :=
+        fun z => tsum_congr fun m => by rw [infectedFrac_eq _ _ _ m (laplace_zero T), sub_sub_cancel]; rfl
+      rw [hrow a, hrow b]
+      refine (hPs a ⟨ha, hab.trans hb⟩).tsum_le_tsum (fun m => mul_le_mul_of_nonneg_left ?_ (M.nonneg m))
+        (hPs b ⟨ha.trans hab, hb⟩)
+      exact sum_le_sum fun j hj => mul_le_mul_of_nonneg_left (pow_le_pow_left₀ ha hab _)
+        (w_pos hu hu1 hanti (show j ≤ m by have := mem_range.mp hj; omega)).le
+    exact ⟨lt_of_lt_of_le hlo (hSmono x₁ πHat hx10.le hL.le hπh.2.le),
+      lt_of_le_of_lt (hSmono πHat x₂ hπh.1.le hU.le hx21.le) hhi⟩
+  -- Helper for RU monotonicity at finite lamL
+  have hRU_anti_fin : ∀ lamL > 0, ∀ c d : ℝ, 0 ≤ c → c < d → d ≤ 1 →
+      mixedRU M (laplace T) (mean T) lamL lamG d < mixedRU M (laplace T) (mean T) lamL lamG c := by
+    intro lamL hlam c d hc hcd hd
+    have hu : ∀ j, 0 < U (laplace T) lamL j := fun j => laplace_pos T (by positivity)
+    have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hlam
+    have hanti : Antitone (U (laplace T) lamL) := fun i j hij =>
+      laplace_anti T (by positivity) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hlam.le)
+    have hVs : ∀ e ∈ Set.Icc (0 : ℝ) 1,
+        Summable (fun m : ℕ => M.pmf m * (B * ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * vw (U (laplace T) lamL) m e j)) :=
+      fun e he => Summable.of_nonneg_of_le
+        (fun m => mul_nonneg (M.nonneg m) (mul_nonneg hB.le (vw_moment_nonneg hu hu1 hanti m he.1 he.2)))
+        (fun m => by
+          have := mul_le_mul_of_nonneg_left (vw_moment_le hu hu1 hanti m he.1 he.2) hB.le
+          have := mul_le_mul_of_nonneg_left this (M.nonneg m); linarith)
+        (M.summable_succ.mul_left B)
+    obtain ⟨m₀, _, hm₀⟩ := M.has_pos
+    have hrow : ∀ e, mixedRU M (laplace T) (mean T) lamL lamG e =
+        ∑' m : ℕ, M.pmf m * (B * ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * vw (U (laplace T) lamL) m e j) :=
+      fun e => tsum_congr fun m => by rw [RU_eq _ _ _ _ _ m]
+    rw [hrow d, hrow c]
+    exact (hVs d ⟨hc.trans hcd.le, hd⟩).tsum_lt_tsum (i := m₀)
+      (fun m => mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left (vac_strictAnti hu hu1 hanti m hc hcd hd).le hB.le) (M.nonneg m))
+      (mul_lt_mul_of_pos_left (mul_lt_mul_of_pos_left (vac_strictAnti hu hu1 hanti m₀ hc hcd hd) hB) hm₀)
+      (hVs c ⟨hc, hcd.le.trans hd⟩)
+  refine ⟨hRstar_ev, πInf, hπmem, hπeq, ?_, ?_, ?_⟩
+  · -- Case 1: infRU(1 - pInf) < 1 → eventually hC < h̃_D
+    intro hlt
+    have hc_cont : Continuous (infRU M q B) := by unfold infRU; fun_prop
+    obtain ⟨δ, hδ, hball⟩ := Metric.eventually_nhds_iff.mp
+      (hc_cont.continuousAt.eventually (Iio_mem_nhds hlt))
+    set c₀ := max (1 - infSurv M q πInf - δ / 2) 0
+    have hc0_mem : c₀ ∈ Set.Icc (0 : ℝ) 1 := ⟨le_max_right _ _, max_le (by linarith [hpInf_pos]) zero_le_one⟩
+    have hc0_lt : c₀ < 1 - infSurv M q πInf := max_lt (by linarith) (by linarith [hpInf_lt])
+    have hc0_val : infRU M q B c₀ < 1 := hball (by
+      rw [Real.dist_eq, abs_of_neg (by linarith)]
+      have : 1 - infSurv M q πInf - δ / 2 ≤ c₀ := le_max_left _ _; linarith)
+    have hVev := (tendsto_order.mp (hRU_ev c₀ hc0_mem)).2 1 hc0_val
+    have hSev := hS_ev_bracket (infSurv M q πInf / 2) (1 - c₀) (by linarith [hpInf_pos]) (by linarith)
+    filter_upwards [hVev, hSev, Filter.eventually_gt_atTop (0 : ℝ)] with lamL hVc0 hSbr hlam hC πHat hCh hCeq hπh hπeq'
+    have ⟨_, hShi⟩ := hSbr πHat hπh hπeq'
+    have hc0_lt_hD : c₀ < 1 - mixedSurv M (laplace T) lamL πHat := by linarith
+    have hhC_lt_c0 : hC < c₀ := by
+      by_contra hcon; rcases (not_lt.mp hcon).lt_or_eq with h | h
+      · have := hRU_anti_fin lamL hlam c₀ hC hc0_mem.1 h hCh.2.le; rw [hCeq] at this; linarith
+      · rw [h, hCeq] at hVc0; exact lt_irrefl 1 hVc0
+    linarith
+  · -- Case 2: 1 < infRU(1 - pInf) → eventually h̃_D < hC
+    intro hgt
+    have hc_cont : Continuous (infRU M q B) := by unfold infRU; fun_prop
+    obtain ⟨δ, hδ, hball⟩ := Metric.eventually_nhds_iff.mp
+      (hc_cont.continuousAt.eventually (Ioi_mem_nhds hgt))
+    set c₀ := min (1 - infSurv M q πInf + δ / 2) 1
+    have hc0_mem : c₀ ∈ Set.Icc (0 : ℝ) 1 := ⟨le_min (by linarith [hpInf_lt]) zero_le_one, min_le_right _ _⟩
+    have hc0_gt : 1 - infSurv M q πInf < c₀ := lt_min (by linarith) (by linarith [hpInf_pos])
+    have hc0_val : 1 < infRU M q B c₀ := hball (by
+      rw [Real.dist_eq, abs_of_pos (by linarith)]
+      have : c₀ ≤ 1 - infSurv M q πInf + δ / 2 := min_le_left _ _; linarith)
+    have hVev := (tendsto_order.mp (hRU_ev c₀ hc0_mem)).1 1 hc0_val
+    have hSev := hS_ev_bracket (1 - c₀) ((1 + infSurv M q πInf) / 2) (by linarith) (by linarith [hpInf_lt])
+    filter_upwards [hVev, hSev, Filter.eventually_gt_atTop (0 : ℝ)] with lamL hVc0 hSbr hlam hC πHat hCh hCeq hπh hπeq'
+    have ⟨hSlo, _⟩ := hSbr πHat hπh hπeq'
+    have hhD_lt_c0 : 1 - mixedSurv M (laplace T) lamL πHat < c₀ := by linarith
+    have hc0_lt_hC : c₀ < hC := by
+      by_contra hcon; rcases (not_lt.mp hcon).lt_or_eq with h | h
+      · have := hRU_anti_fin lamL hlam hC c₀ hCh.1.le h hc0_mem.2; rw [hCeq] at this; linarith
+      · rw [← h, hCeq] at hVc0; exact lt_irrefl 1 hVc0
+    linarith
+  · -- Case 3: infRU(1 - pInf) = 1 → h̃_D - hC → 0
+    intro heq ε hε
+    set cInf := 1 - infSurv M q πInf
+    have hcInf_mem : cInf ∈ Set.Ioo (0 : ℝ) 1 := ⟨by linarith [hpInf_lt], by linarith [hpInf_pos]⟩
+    set c₁ := max (cInf - ε / 2) 0
+    set c₂ := min (cInf + ε / 2) 1
+    have hc1_lt : c₁ < cInf := max_lt (by linarith) hcInf_mem.1
+    have hc2_gt : cInf < c₂ := lt_min (by linarith) hcInf_mem.2
+    have hc1_mem : c₁ ∈ Set.Icc (0 : ℝ) 1 := ⟨le_max_right _ _, hc1_lt.le.trans hcInf_mem.2.le⟩
+    have hc2_mem : c₂ ∈ Set.Icc (0 : ℝ) 1 := ⟨hcInf_mem.1.le.trans hc2_gt.le, min_le_right _ _⟩
+    have hv1 : 1 < infRU M q B c₁ := by rw [← heq]; exact infRU_strictAnti M hq1 hB hc1_mem.1 hc1_lt hcInf_mem.2.le
+    have hv2 : infRU M q B c₂ < 1 := by rw [← heq]; exact infRU_strictAnti M hq1 hB hcInf_mem.1.le hc2_gt hc2_mem.2
+    have hV1 := (tendsto_order.mp (hRU_ev c₁ hc1_mem)).1 1 hv1
+    have hV2 := (tendsto_order.mp (hRU_ev c₂ hc2_mem)).2 1 hv2
+    have hSev := hS_ev_bracket (1 - c₂) (1 - c₁) (by linarith) (by linarith)
+    filter_upwards [hV1, hV2, hSev, Filter.eventually_gt_atTop (0 : ℝ)]
+      with lamL hgt1 hlt2 hSbr hlam hC πHat hCh hCeq hπh hπeq'
+    have ⟨hSlo, hShi⟩ := hSbr πHat hπh hπeq'
+    have hhC1 : c₁ < hC := by
+      by_contra hc; rcases (not_lt.mp hc).lt_or_eq with h | h
+      · have := hRU_anti_fin lamL hlam hC c₁ hCh.1.le h hc1_mem.2; rw [hCeq] at this; linarith
+      · rw [← h, hCeq] at hgt1; exact lt_irrefl 1 hgt1
+    have hhC2 : hC < c₂ := by
+      by_contra hc; rcases (not_lt.mp hc).lt_or_eq with h | h
+      · have := hRU_anti_fin lamL hlam c₂ hC hc2_mem.1 h hCh.2.le; rw [hCeq] at this; linarith
+      · rw [h, hCeq] at hlt2; exact lt_irrefl 1 hlt2
+    have hc1_d : c₁ < 1 - mixedSurv M (laplace T) lamL πHat := by linarith
+    have hc2_d : 1 - mixedSurv M (laplace T) lamL πHat < c₂ := by linarith
+    have h1 : cInf - ε / 2 ≤ c₁ := le_max_left _ _
+    have h2 : c₂ ≤ cInf + ε / 2 := min_le_left _ _
+    rw [abs_lt]; constructor <;> linarith
+
+/-- Closed form of `meanM (negbinLaw r b) = r * b`. -/
+lemma negbin_meanM {r b : ℝ} (hr : 0 < r) (hb : 0 < b) :
+    meanM (negbinLaw r b hr hb) = r * b := by
+  unfold meanM
+  have h1 : 0 < 1 + b := by linarith
+  have hy : |b / (1 + b)| < 1 := by
+    rw [abs_of_pos (by positivity), div_lt_one h1]; linarith
+  have hs := (negbinLaw r b hr hb).summable_mean
+  rw [← hs.sum_add_tsum_nat_add 1]
+  simp only [range_one, sum_singleton, Nat.cast_zero, zero_mul, zero_add]
+  dsimp only [negbinLaw]
+  have heq : (fun m : ℕ => ((m + 1 : ℕ) : ℝ) * ((1 + b) ^ (-r) * (pochR r (m + 1) * (b / (1 + b)) ^ (m + 1)))) =
+      fun m : ℕ => (1 + b) ^ (-r) * (r * (b / (1 + b))) * (pochR (r + 1) m * (b / (1 + b)) ^ m) := by
+    ext m
+    have hp : pochR r (m + 1) * ((m : ℝ) + 1) = r * pochR (r + 1) m := by
+      have h := pochR_add r 1 m
+      have hc : ((m + 1).choose 1 : ℝ) = (m : ℝ) + 1 := by simp [Nat.choose_one_right]
+      have hp1 : pochR r 1 = r := by simp [pochR]
+      rw [hc, hp1] at h; exact_mod_cast h
+    rw [pow_succ]; push_cast
+    linear_combination ((1 + b) ^ (-r) * (b / (1 + b)) ^ m * (b / (1 + b))) * hp
+  rw [heq, tsum_mul_left, (hasSum_pochR (r := r + 1) hy).tsum_eq]
+  have e : 1 - b / (1 + b) = (1 + b)⁻¹ := by field_simp; ring
+  rw [e, Real.inv_rpow h1.le, ← Real.rpow_neg h1.le, neg_neg]
+  have hpow : (1 + b) ^ (-r) * (1 + b) ^ (r + 1) = 1 + b := by
+    rw [← Real.rpow_add h1]; norm_num
+  calc (1 + b) ^ (-r) * (r * (b / (1 + b))) * (1 + b) ^ (r + 1)
+      = r * b / (1 + b) * ((1 + b) ^ (-r) * (1 + b) ^ (r + 1)) := by ring
+    _ = r * b / (1 + b) * (1 + b) := by rw [hpow]
+    _ = r * b := by field_simp
+
+lemma negbin_thinnedPGF {r b q x : ℝ} (hr : 0 < r) (hb : 0 < b) (hq0 : 0 ≤ q) (hq1 : q < 1)
+    (hx : 0 ≤ x) (hx1 : x ≤ 1) :
+    thinnedPGF (negbinLaw r b hr hb) q x = (1 + b * (1 - q) * (1 - x)) ^ (-r) := by
+  unfold thinnedPGF negbinLaw
+  have h1 : 0 < 1 + b := by linarith
+  set z := q + (1 - q) * x
+  have hz0 : 0 ≤ z := by nlinarith
+  have hz1 : z ≤ 1 := by nlinarith
+  have hy : |b * z / (1 + b)| < 1 := by
+    rw [abs_of_nonneg (by positivity), div_lt_one h1]; nlinarith
+  have heq : (fun m : ℕ => (1 + b) ^ (-r) * (pochR r m * (b / (1 + b)) ^ m) * z ^ m) =
+      fun m : ℕ => (1 + b) ^ (-r) * (pochR r m * (b * z / (1 + b)) ^ m) := by
+    ext m; rw [div_pow, div_pow, mul_pow]; ring
+  rw [heq, tsum_mul_left, (hasSum_pochR (r := r) hy).tsum_eq]
+  have he : 1 - b * z / (1 + b) = (1 + b * (1 - q) * (1 - x)) / (1 + b) := by
+    dsimp [z]; field_simp; ring
+  have hnum : 0 < 1 + b * (1 - q) * (1 - x) := by nlinarith
+  rw [he, Real.div_rpow hnum.le h1.le, Real.rpow_neg h1.le r, div_inv_eq_mul]
+  have hpos : (1 + b) ^ r ≠ 0 := (Real.rpow_pos_of_pos h1 r).ne'
+  field_simp
+
+lemma negbin_thinnedPGFDerivRaw {r b q x : ℝ} (hr : 0 < r) (hb : 0 < b) (hq0 : 0 ≤ q) (hq1 : q < 1)
+    (hx : 0 ≤ x) (hx1 : x ≤ 1) :
+    thinnedPGFDerivRaw (negbinLaw r b hr hb) q x = r * b * (1 + b * (1 - q) * (1 - x)) ^ (-(r + 1)) := by
+  unfold thinnedPGFDerivRaw negbinLaw
+  have h1 : 0 < 1 + b := by linarith
+  set z := q + (1 - q) * x
+  have hz0 : 0 ≤ z := by nlinarith
+  have hz1 : z ≤ 1 := by nlinarith
+  have hy : |b * z / (1 + b)| < 1 := by
+    rw [abs_of_nonneg (by positivity), div_lt_one h1]; nlinarith
+  have hs : Summable (fun m : ℕ => (1 + b) ^ (-r) * (pochR r m * (b / (1 + b)) ^ m) * (m : ℝ) * z ^ (m - 1)) :=
+    Summable.of_nonneg_of_le (fun m => by
+      have := pochR_pos hr m; have := Real.rpow_nonneg h1.le (-r); positivity)
+      (fun m => by
+        have hle : z ^ (m - 1) ≤ 1 := pow_le_one₀ hz0 hz1
+        have h2 : 0 ≤ (1 + b) ^ (-r) * (pochR r m * (b / (1 + b)) ^ m) * (m : ℝ) := by
+          have := pochR_pos hr m; have := Real.rpow_nonneg h1.le (-r); positivity
+        exact mul_le_of_le_one_right h2 hle) ((negbinLaw r b hr hb).summable_mean.congr fun m => by dsimp [negbinLaw]; ring)
+  rw [← hs.sum_add_tsum_nat_add 1]
+  simp only [range_one, sum_singleton, Nat.cast_zero, mul_zero, zero_mul, zero_add]
+  have heq : (fun m : ℕ => (1 + b) ^ (-r) * (pochR r (m + 1) * (b / (1 + b)) ^ (m + 1)) *
+      ((m + 1 : ℕ) : ℝ) * z ^ (m + 1 - 1)) =
+      fun m : ℕ => (1 + b) ^ (-r) * (r * (b / (1 + b))) * (pochR (r + 1) m * (b * z / (1 + b)) ^ m) := by
+    ext m
+    have hp : pochR r (m + 1) * ((m : ℝ) + 1) = r * pochR (r + 1) m := by
+      have h := pochR_add r 1 m
+      have hc : ((m + 1).choose 1 : ℝ) = (m : ℝ) + 1 := by simp [Nat.choose_one_right]
+      have hp1 : pochR r 1 = r := by simp [pochR]
+      rw [hc, hp1] at h; exact_mod_cast h
+    simp only [Nat.add_sub_cancel]
+    rw [pow_succ, div_pow (b * z), mul_pow b z, div_pow b (1 + b)]
+    push_cast
+    linear_combination ((1 + b) ^ (-r) * (b ^ m * z ^ m / (1 + b) ^ m) * (b / (1 + b))) * hp
+  rw [heq, tsum_mul_left, (hasSum_pochR (r := r + 1) hy).tsum_eq]
+  have he : 1 - b * z / (1 + b) = (1 + b * (1 - q) * (1 - x)) / (1 + b) := by
+    dsimp [z]; field_simp; ring
+  have hnum : 0 < 1 + b * (1 - q) * (1 - x) := by nlinarith
+  rw [he, Real.div_rpow hnum.le h1.le, Real.rpow_neg h1.le (r + 1), div_inv_eq_mul]
+  have hpow : (1 + b) ^ (-r) * (1 + b) ^ (r + 1) = 1 + b := by
+    rw [← Real.rpow_add h1]; norm_num
+  calc (1 + b) ^ (-r) * (r * (b / (1 + b))) * ((1 + b * (1 - q) * (1 - x)) ^ (-(r + 1)) * (1 + b) ^ (r + 1))
+      = r * b * (1 + b * (1 - q) * (1 - x)) ^ (-(r + 1)) / (1 + b) * ((1 + b) ^ (-r) * (1 + b) ^ (r + 1)) := by ring
+    _ = r * b * (1 + b * (1 - q) * (1 - x)) ^ (-(r + 1)) / (1 + b) * (1 + b) := by rw [hpow]
+    _ = r * b * (1 + b * (1 - q) * (1 - x)) ^ (-(r + 1)) := by field_simp
+
+/-- **Theorem (Negative Binomial `r > 1`, large `λ_L`)**: for EVERY `r > 1`, `b > 0`,
+`T : InfectiousPeriod` (even when `P(T_I = 0) > 0`!), and `lamG > 0` with
+`lamG * mean T * (1 + (1 - P(T_I = 0)) * r * b) > 1`, `h_C(λ_L) < h̃_D(λ_L)` for all
+sufficiently large `λ_L`. -/
+theorem large_lamL_negbin_gt {r b : ℝ} (hr : 1 < r) (hb : 0 < b) (T : InfectiousPeriod)
+    {lamG : ℝ} (hg : 0 < lamG)
+    (hRinf : 1 < lamG * mean T * (1 + (1 - zeroMass T) * r * b)) :
+    let M := negbinLaw r b (by linarith) hb
+    ∀ᶠ lamL in atTop, MixedHerdGt M (laplace T) (mean T) lamL lamG := by
+  intro M
+  have hr0 : 0 < r := by linarith
+  have hm := negbin_meanM hr0 hb
+  have hR' : 1 < lamG * mean T * (1 + (1 - zeroMass T) * meanM M) := by
+    rw [hm]; simpa [mul_assoc] using hRinf
+  obtain ⟨hRstar_ev, πInf, hπmem, hπeq, hgt_case, _, _⟩ := large_lamL_limit_criterion M T hg hR'
+  have hq0 := zeroMass_nonneg T
+  have hq1 := zeroMass_lt_one T
+  set q := zeroMass T
+  set B := lamG * mean T
+  have hB : 0 < B := mul_pos hg T.mean_pos
+  set b' := b * (1 - q)
+  have hb' : 0 < b' := mul_pos hb (by linarith)
+  set D := 1 + b' * (1 - πInf)
+  have hDgt : 1 < D := by dsimp [D]; nlinarith [hπmem.2]
+  have hF : thinnedPGF M q πInf = D ^ (-r) := negbin_thinnedPGF hr0 hb hq0 hq1 hπmem.1.le hπmem.2.le
+  have hF' : thinnedPGFDerivRaw M q πInf = r * b * D ^ (-(r + 1)) :=
+    negbin_thinnedPGFDerivRaw hr0 hb hq0 hq1 hπmem.1.le hπmem.2.le
+  have hRU_lt : infRU M q B (1 - infSurv M q πInf) < 1 := by
+    have hcmp : infRU M q B (1 - infSurv M q πInf) < infRDI M q B πInf := by
+      unfold infRU infRDI infSurv
+      rw [hm, hF, hF', show (1 - (1 - πInf * D ^ (-r))) = πInf * D ^ (-r) by ring]
+      have hDpos : 0 < D := by linarith
+      have hDr_gt : D < D ^ r := by
+        have := Real.rpow_lt_rpow_of_exponent_lt hDgt hr; simpa using this
+      have hsplit : D ^ (-(r + 1)) = D ^ (-r) * D⁻¹ := by
+        rw [← Real.rpow_neg_one D, ← Real.rpow_add hDpos]; congr 1; ring
+      have hinv_lt : D ^ (-r) < D⁻¹ := by
+        rw [Real.rpow_neg hDpos.le]; exact inv_strictAnti₀ hDpos hDr_gt
+      have hlhs : B * (πInf * D ^ (-r)) * (1 + πInf * D ^ (-r) * (1 - q) * (r * b)) =
+          B * (πInf * D ^ (-r) + (1 - q) * πInf ^ 2 * r * b * (D ^ (-r) * D ^ (-r))) := by ring
+      have hrhs : B * (πInf * D ^ (-r) + (1 - q) * πInf ^ 2 * (r * b * D ^ (-(r + 1)))) =
+          B * (πInf * D ^ (-r) + (1 - q) * πInf ^ 2 * r * b * (D ^ (-r) * D⁻¹)) := by rw [hsplit]; ring
+      rw [hlhs, hrhs]
+      have hpos : 0 < B * ((1 - q) * πInf ^ 2 * r * b * D ^ (-r)) := by
+        have := Real.rpow_pos_of_pos hDpos (-r); have := hπmem.1; positivity
+      nlinarith
+    exact hcmp.trans_eq hπeq
+  filter_upwards [hRstar_ev, hgt_case hRU_lt, Filter.eventually_gt_atTop (0 : ℝ)] with lamL hRs hcmp hlam
+  have hu : ∀ j, 0 < U (laplace T) lamL j := fun j => laplace_pos T (by positivity)
+  have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hlam
+  have hanti : Antitone (U (laplace T) lamL) := fun i j hij =>
+    laplace_anti T (by positivity) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hlam.le)
+  obtain ⟨hC, κHat, πHat, hChyp, hKhyp, _, _, hzmem, _, _⟩ :=
+    mixed_exists_unique M (laplace_zero T) hu hu1 hanti hB hRs
+  exact ⟨hC, κHat, πHat, hChyp, hKhyp, hzmem,
+    hcmp hC πHat hChyp.1 hChyp.2.1 hKhyp.2.1 hKhyp.2.2.2.2.1⟩
+
+/-- **Corollary (Boundary `r = 1`, logarithmic household sizes)**: for every finite `λ_L > 0`,
+`h̃_D(λ_L) < h_C(λ_L)` strictly (`logarithmic_hd_lt_hc`), while as `λ_L → ∞` the gap
+`h̃_D(λ_L) - h_C(λ_L) → 0` (recovering Ball et al. Theorem 4.3 at `P(T_I = 0) = 0`). -/
+theorem negbin_one_limit_eq {b : ℝ} (hb : 0 < b) (T : InfectiousPeriod)
+    {lamG : ℝ} (hg : 0 < lamG)
+    (hRinf : 1 < lamG * mean T * (1 + (1 - zeroMass T) * b)) :
+    let M := negbinLaw 1 b one_pos hb
+    (∀ lamL > 0, 1 < mixedRstar M (laplace T) (mean T) lamL lamG →
+      MixedHerdLt M (laplace T) (mean T) lamL lamG) ∧
+    (∀ ε > 0, ∀ᶠ lamL in atTop, ∀ hC πHat : ℝ,
+      hC ∈ Set.Ioo (0 : ℝ) 1 → mixedRU M (laplace T) (mean T) lamL lamG hC = 1 →
+      πHat ∈ Set.Ioo (0 : ℝ) 1 → mixedRDI M (laplace T) (mean T) lamL lamG πHat = 1 →
+      |(1 - mixedSurv M (laplace T) lamL πHat) - hC| < ε) := by
+  intro M
+  refine ⟨fun lamL hl hR => logarithmic_hd_lt_hc hb T hl hg hR, ?_⟩
+  have hm : meanM M = b := by simpa using negbin_meanM one_pos hb
+  have hR' : 1 < lamG * mean T * (1 + (1 - zeroMass T) * meanM M) := by
+    rw [hm]; simpa [mul_assoc] using hRinf
+  obtain ⟨_, πInf, hπmem, hπeq, _, _, heq_case⟩ := large_lamL_limit_criterion M T hg hR'
+  apply heq_case
+  have hq0 := zeroMass_nonneg T
+  have hq1 := zeroMass_lt_one T
+  set q := zeroMass T
+  set D := 1 + b * (1 - q) * (1 - πInf)
+  have hDpos : 0 < D := by
+    have hnn : 0 ≤ b * (1 - q) * (1 - πInf) := mul_nonneg (mul_nonneg hb.le (by linarith)) (by linarith [hπmem.2])
+    dsimp [D]; linarith
+  have hF : thinnedPGF M q πInf = D ^ (-(1 : ℝ)) := negbin_thinnedPGF one_pos hb hq0 hq1 hπmem.1.le hπmem.2.le
+  have hF' : thinnedPGFDerivRaw M q πInf = 1 * b * D ^ (-((1 : ℝ) + 1)) :=
+    negbin_thinnedPGFDerivRaw one_pos hb hq0 hq1 hπmem.1.le hπmem.2.le
+  have hcmp : infRU M q (lamG * mean T) (1 - infSurv M q πInf) = infRDI M q (lamG * mean T) πInf := by
+    unfold infRU infRDI infSurv
+    rw [hm, hF, hF', show (1 - (1 - πInf * D ^ (-(1 : ℝ)))) = πInf * D ^ (-(1 : ℝ)) by ring,
+      Real.rpow_neg_one, show -((1 : ℝ) + 1) = (-2 : ℝ) by norm_num,
+      show D ^ (-2 : ℝ) = (D⁻¹) ^ 2 by
+        rw [show (-2 : ℝ) = -((2 : ℕ) : ℝ) by norm_num, Real.rpow_neg hDpos.le, Real.rpow_natCast, inv_pow]]
+    ring
+  exact hcmp.trans hπeq
+
+/-!
+### Section 7: Universal small-`λ_L` dispersion dichotomy & complete NegBin `r > 1` phase transition
+
+For any `HousemateLaw` `M` with finite third moment (`Summable (fun m => (m : ℝ)^3 * M.pmf m)`),
+any `T : InfectiousPeriod` (no second moment required), and any `λ_G > 0` with
+`B = λ_G * E[T_I] > 1`, the proof of `small_lamL_dispersion_dichotomy` establishes the
+internal residual limit
+`((1 - mixedRU M (laplace T) (mean T) λ_L λ_G (1 - pF λ_L)) / λ_L^2) → 2 * (E[T_I])^2 * B⁻¹ * (1 - B⁻¹) * (E[M] - Var(M))`
+as `λ_L → 0⁺` (the theorem statement exposes the resulting sign dichotomy; `mixedRU_diff_bounds`
+is also proved above as a helper lemma):
+
+- If `Var(M) > E[M]`, then `MixedHerdLt` (`h̃_D(λ_L) < h_C(λ_L)`) for all sufficiently small `λ_L > 0`.
+- If `Var(M) < E[M]`, then `MixedHerdGt` (`h_C(λ_L) < h̃_D(λ_L)`) for all sufficiently small `λ_L > 0`.
+
+Combining Sections 6 and 7 yields `negbin_gt_one_phase_transition`:
+for every `r > 1`, `b > 0`, `T : InfectiousPeriod`, and `λ_G > 0` with `λ_G * E[T_I] > 1`:
+- `MixedHerdLt` (`h̃_D(λ_L) < h_C(λ_L)`) for all sufficiently small `λ_L > 0`, AND
+- `MixedHerdGt` (`h_C(λ_L) < h̃_D(λ_L)`) for all sufficiently large `λ_L`.
+-/
+
+lemma one_sub_exp_mul_le (k : ℕ) {x : ℝ} (hx : 0 ≤ x) :
+    1 - Real.exp (-((k : ℝ) * x)) ≤ (k : ℝ) * (1 - Real.exp (-x)) := by
+  induction k with
+  | zero => simp
+  | succ k ih =>
+    have he : -(((k + 1 : ℕ) : ℝ) * x) = -((k : ℝ) * x) + -x := by push_cast; ring
+    rw [he, Real.exp_add]
+    have h1 : Real.exp (-((k : ℝ) * x)) ≤ 1 := Real.exp_le_one_iff.mpr (by nlinarith [Nat.cast_nonneg (α := ℝ) k])
+    have h2 : 0 ≤ 1 - Real.exp (-x) := by linarith [Real.exp_le_one_iff.mpr (show -x ≤ 0 by linarith)]
+    push_cast; nlinarith
+
+lemma one_sub_laplace_mul_le (T : InfectiousPeriod) (k : ℕ) {lamL : ℝ} (hl : 0 ≤ lamL) :
+    1 - laplace T ((k : ℝ) * lamL) ≤ (k : ℝ) * (1 - laplace T lamL) := by
+  have := T.isProb
+  have h1 : 1 - laplace T ((k : ℝ) * lamL) = ∫ t, (1 - Real.exp (-((k : ℝ) * lamL * t))) ∂T.law := by
+    rw [integral_sub (integrable_const 1) (laplace_integrable T (by positivity)), integral_const]
+    simp [laplace]
+  have h2 : 1 - laplace T lamL = ∫ t, (1 - Real.exp (-(lamL * t))) ∂T.law := by
+    rw [integral_sub (integrable_const 1) (laplace_integrable T hl), integral_const]
+    simp [laplace]
+  rw [h1, h2, ← integral_const_mul]
+  refine integral_mono_ae ((integrable_const 1).sub (laplace_integrable T (by positivity)))
+    (((integrable_const 1).sub (laplace_integrable T hl)).const_mul _) ?_
+  filter_upwards [T.nonneg] with t ht
+  have := one_sub_exp_mul_le k (mul_nonneg hl ht)
+  simpa [mul_assoc] using this
+
+lemma one_sub_laplace_le_mul_mean (T : InfectiousPeriod) {θ : ℝ} (hθ : 0 ≤ θ) :
+    1 - laplace T θ ≤ θ * mean T := by
+  have := T.isProb
+  have h1 : 1 - laplace T θ = ∫ t, (1 - Real.exp (-(θ * t))) ∂T.law := by
+    rw [integral_sub (integrable_const 1) (laplace_integrable T hθ), integral_const]
+    simp [laplace]
+  rw [h1, mean, ← integral_const_mul]
+  refine integral_mono_ae ((integrable_const 1).sub (laplace_integrable T hθ))
+    (T.integrable_id.const_mul θ) ?_
+  filter_upwards [T.nonneg] with t ht
+  linarith [Real.add_one_le_exp (-(θ * t))]
+
+/-- `(1 - laplace T (k * lamL)) / lamL → k * mean T` as `lamL → 0⁺` (no second moment needed). -/
+lemma tendsto_one_sub_laplace_div (T : InfectiousPeriod) (k : ℕ) :
+    Tendsto (fun lamL : ℝ => (1 - laplace T ((k : ℝ) * lamL)) / lamL)
+      (nhdsWithin 0 (Set.Ioi 0)) (nhds ((k : ℝ) * mean T)) := by
+  have := T.isProb
+  let F : ℝ → ℝ → ℝ := fun lamL t => (1 - Real.exp (-((k : ℝ) * lamL * t))) / lamL
+  have heq : ∀ lamL > 0, (1 - laplace T ((k : ℝ) * lamL)) / lamL = ∫ t, F lamL t ∂T.law := by
+    intro lamL hlp
+    rw [show ∫ t, F lamL t ∂T.law = (∫ t, (1 - Real.exp (-((k : ℝ) * lamL * t))) ∂T.law) / lamL by
+      exact integral_div _ _]
+    congr 1
+    have h : 0 ≤ (k : ℝ) * lamL := mul_nonneg (Nat.cast_nonneg k) hlp.le
+    rw [integral_sub (integrable_const 1) (laplace_integrable T h), integral_const]
+    simp [laplace]
+  have hdom : Tendsto (fun lamL : ℝ => ∫ t, F lamL t ∂T.law) (nhdsWithin 0 (Set.Ioi 0))
+      (nhds (∫ t, (k : ℝ) * t ∂T.law)) := by
+    refine tendsto_integral_filter_of_dominated_convergence (bound := fun t => (k : ℝ) * t) ?_ ?_
+      (T.integrable_id.const_mul (k : ℝ)) ?_
+    · filter_upwards [self_mem_nhdsWithin] with lamL _
+      exact (by fun_prop : Continuous (F lamL)).aestronglyMeasurable
+    · filter_upwards [self_mem_nhdsWithin] with lamL hlam
+      have hlp : 0 < lamL := hlam
+      filter_upwards [T.nonneg] with t ht
+      have hnn : 0 ≤ 1 - Real.exp (-((k : ℝ) * lamL * t)) := by
+        linarith [Real.exp_le_one_iff.mpr (neg_nonpos.mpr (mul_nonneg (mul_nonneg (Nat.cast_nonneg k) hlp.le) ht))]
+      rw [Real.norm_of_nonneg (div_nonneg hnn hlp.le), div_le_iff₀ hlp]
+      linarith [Real.add_one_le_exp (-((k : ℝ) * lamL * t))]
+    · filter_upwards [T.nonneg] with t _
+      have hd : HasDerivAt (fun lamL : ℝ => 1 - Real.exp (-((k : ℝ) * lamL * t))) ((k : ℝ) * t) 0 := by
+        have h1 : HasDerivAt (fun lamL : ℝ => -((k : ℝ) * lamL * t)) (-((k : ℝ) * t)) 0 := by
+          have := ((hasDerivAt_id (0 : ℝ)).const_mul (k : ℝ)).mul_const t |>.neg
+          exact this.congr_deriv (by ring)
+        exact ((hasDerivAt_const (0 : ℝ) (1 : ℝ)).sub (h1.exp)).congr_deriv (by simp)
+      have hslope := hd.tendsto_slope_zero_right
+      refine hslope.congr fun lamL => ?_
+      simp [F, smul_eq_mul, div_eq_inv_mul]
+  rw [integral_const_mul] at hdom
+  exact hdom.congr' (by filter_upwards [self_mem_nhdsWithin] with lamL hlam; exact (heq lamL hlam).symm)
+
+/-- Inductive upper bound `G u j 1 ≤ j! * ∏_{i < j} (1 - u i)` for antitone `u` with `u i ≤ 1`. -/
+lemma G_le_factorial_prod (j : ℕ) : ∀ (u : ℕ → ℝ), Antitone u → (∀ i, u i ≤ 1) →
+    G u j 1 ≤ (j.factorial : ℝ) * ∏ i ∈ range j, (1 - u i) := by
+  induction j with
+  | zero => intro u _ _; simp [G_zero]
+  | succ j ih =>
+    intro u hu hle1
+    have hshift : ∀ y ∈ Set.Icc (u 0) 1, G (sh u) j y ≤ G (sh u) j 1 := by
+      intro y hy
+      have hmono : MonotoneOn (G (sh u) j) (Set.Ici (u 0)) := by
+        cases j with
+        | zero => intro a _ b _ _; simp [G_zero]
+        | succ k =>
+          refine monotoneOn_of_deriv_nonneg (convex_Ici _) (G_continuous _ _).continuousOn
+            (fun z _ => (G_hasDeriv k (sh u) z).differentiableAt.differentiableWithinAt) ?_
+          intro z hz
+          rw [interior_Ici, Set.mem_Ioi] at hz
+          rw [(G_hasDeriv k (sh u) z).deriv]
+          have hnn := G_nonneg k (sh (sh u)) (sh_antitone (sh_antitone hu)) z
+            (le_trans (hu (show 0 ≤ 2 by omega)) hz.le)
+          positivity
+      exact hmono (Set.mem_Ici.mpr hy.1) (Set.mem_Ici.mpr (hle1 0)) hy.2
+    have hmvt : G u (j + 1) 1 - G u (j + 1) (u 0) ≤
+        ((j : ℝ) + 1) * G (sh u) j 1 * (1 - u 0) := by
+      have hle_mvt := Convex.image_sub_le_mul_sub_of_deriv_le (convex_Icc (u 0) 1)
+        (G_continuous u (j + 1)).continuousOn
+        (fun z _ => (G_hasDeriv j u z).differentiableAt.differentiableWithinAt)
+        (fun z hz => by
+          rw [(G_hasDeriv j u z).deriv]
+          exact mul_le_mul_of_nonneg_left (hshift z (interior_subset hz)) (by positivity))
+        (u 0) (Set.left_mem_Icc.mpr (hle1 0)) 1 (Set.right_mem_Icc.mpr (hle1 0)) (hle1 0)
+      exact hle_mvt
+    rw [G_at_start, sub_zero] at hmvt
+    have hih := ih (sh u) (sh_antitone hu) (fun i => hle1 (i + 1))
+    have hprod : ∏ i ∈ range (j + 1), (1 - u i) = (1 - u 0) * ∏ i ∈ range j, (1 - sh u i) := by
+      rw [prod_range_succ', mul_comm]; rfl
+    rw [hprod, Nat.factorial_succ]; push_cast
+    have h1u0 : 0 ≤ 1 - u 0 := by linarith [hle1 0]
+    calc G u (j + 1) 1 ≤ ((j : ℝ) + 1) * G (sh u) j 1 * (1 - u 0) := hmvt
+      _ ≤ ((j : ℝ) + 1) * (↑j.factorial * ∏ i ∈ range j, (1 - sh u i)) * (1 - u 0) := by gcongr
+      _ = ((j : ℝ) + 1) * ↑j.factorial * ((1 - u 0) * ∏ i ∈ range j, (1 - sh u i)) := by ring
+
+lemma one_sub_pow_sub_mul_le (m : ℕ) {x : ℝ} (hx : 0 ≤ x) (hx1 : x ≤ 1) :
+    1 - x ^ m - (m : ℝ) * (1 - x) * x ^ (m - 1) ≤ (m : ℝ) * ((m : ℝ) - 1) / 2 * (1 - x) ^ 2 := by
+  induction m with
+  | zero => simp
+  | succ m ih =>
+    cases m with
+    | zero => simp
+    | succ m =>
+      have hpow : x ^ (m + 1 + 1) = x ^ (m + 1) * x := pow_succ x (m + 1)
+      have hstep : 1 - x ^ (m + 2) - ((m + 2 : ℕ) : ℝ) * (1 - x) * x ^ (m + 1) -
+          (1 - x ^ (m + 1) - ((m + 1 : ℕ) : ℝ) * (1 - x) * x ^ m) =
+          ((m + 1 : ℕ) : ℝ) * (1 - x) ^ 2 * x ^ m := by
+        rw [show m + 2 = m + 1 + 1 by omega, pow_succ x (m + 1), pow_succ x m]; push_cast; ring
+      have hxpow : x ^ m ≤ 1 := pow_le_one₀ hx hx1
+      have hnn : 0 ≤ ((m + 1 : ℕ) : ℝ) * (1 - x) ^ 2 := by positivity
+      have hdiff : ((m + 1 : ℕ) : ℝ) * (1 - x) ^ 2 * x ^ m ≤ ((m + 1 : ℕ) : ℝ) * (1 - x) ^ 2 := by nlinarith
+      push_cast at ih hstep hdiff ⊢
+      linarith
+
+lemma pow_sub_pow_le_mul_sub (m : ℕ) {x y : ℝ} (hy : 0 ≤ y) (hxy : y ≤ x) (hx1 : x ≤ 1) :
+    x ^ m - y ^ m ≤ (m : ℝ) * (x - y) := by
+  induction m with
+  | zero => simp
+  | succ m ih =>
+    rw [pow_succ, pow_succ]; push_cast
+    have h1 : y ^ m ≤ 1 := pow_le_one₀ hy (hxy.trans hx1)
+    have h2 : x ^ m * x - y ^ m * y = (x ^ m - y ^ m) * x + y ^ m * (x - y) := by ring
+    rw [h2]
+    have h3 : (x ^ m - y ^ m) * x ≤ (m : ℝ) * (x - y) * 1 :=
+      mul_le_mul ih hx1 (by linarith [pow_le_pow_left₀ hy hxy m]) (by positivity)
+    have h4 : y ^ m * (x - y) ≤ 1 * (x - y) := mul_le_mul_of_nonneg_right h1 (by linarith)
+    linarith
+
+lemma tail_w_le {v : ℕ → ℝ} (hv : ∀ j, 0 < v j) (hv1 : v 0 < 1) (hanti : Antitone v)
+    {ε : ℝ} (hε0 : 1 - v 0 ≤ ε) (hε1 : v 0 - v 1 ≤ ε) (m : ℕ) :
+    ∑ j ∈ Ico 2 (m + 1), w v m j ≤ (3 / 2 : ℝ) * (m : ℝ) * ((m : ℝ) - 1) * ε ^ 2 := by
+  cases m with
+  | zero => simp
+  | succ m =>
+    have hsplit : ∑ j ∈ range (m + 2), w v (m + 1) j =
+        w v (m + 1) 0 + w v (m + 1) 1 + ∑ j ∈ Ico 2 (m + 2), w v (m + 1) j := by
+      rw [sum_range_succ', sum_range_succ']
+      have hico : ∑ j ∈ Ico 2 (m + 2), w v (m + 1) j = ∑ k ∈ range m, w v (m + 1) (k + 2) := by
+        rw [sum_Ico_eq_sum_range]; exact sum_congr (by simp) fun k _ => by congr 1; omega
+      rw [hico]; ring
+    have hwsum := w_sum v (m + 1)
+    have hw0 : w v (m + 1) 0 = v 0 ^ (m + 1) := by simp [w, G_zero]
+    have hw1 : w v (m + 1) 1 = ((m + 1 : ℕ) : ℝ) * (1 - v 0) * v 1 ^ m := by
+      rw [w, G_eq]; simp [G_zero, Nat.choose_one_right]; ring
+    have hsub : ∑ j ∈ Ico 2 (m + 2), w v (m + 1) j =
+        (1 - v 0 ^ (m + 1) - ((m + 1 : ℕ) : ℝ) * (1 - v 0) * v 0 ^ m) +
+        ((m + 1 : ℕ) : ℝ) * (1 - v 0) * (v 0 ^ m - v 1 ^ m) := by
+      linarith
+    rw [hsub]
+    have h1 := one_sub_pow_sub_mul_le (m + 1) (hv 0).le hv1.le
+    have h2 := pow_sub_pow_le_mul_sub m (hv 1).le (hanti (Nat.zero_le 1)) hv1.le
+    have hεnn : 0 ≤ ε := le_trans (by linarith [hv1]) hε0
+    have h1v0 : 0 ≤ 1 - v 0 := by linarith [hv1]
+    have hm_nn : 0 ≤ (m : ℝ) := Nat.cast_nonneg m
+    have ht1 : 1 - v 0 ^ (m + 1) - ((m + 1 : ℕ) : ℝ) * (1 - v 0) * v 0 ^ m ≤
+        ((m + 1 : ℕ) : ℝ) * (m : ℝ) / 2 * ε ^ 2 := by
+      calc _ ≤ ((m + 1 : ℕ) : ℝ) * (((m + 1 : ℕ) : ℝ) - 1) / 2 * (1 - v 0) ^ 2 := h1
+        _ = ((m + 1 : ℕ) : ℝ) * (m : ℝ) / 2 * (1 - v 0) ^ 2 := by push_cast; ring
+        _ ≤ ((m + 1 : ℕ) : ℝ) * (m : ℝ) / 2 * ε ^ 2 := by
+            gcongr
+    have ht2 : ((m + 1 : ℕ) : ℝ) * (1 - v 0) * (v 0 ^ m - v 1 ^ m) ≤
+        ((m + 1 : ℕ) : ℝ) * (m : ℝ) * ε ^ 2 := by
+      calc _ ≤ ((m + 1 : ℕ) : ℝ) * (1 - v 0) * ((m : ℝ) * (v 0 - v 1)) := by
+            gcongr
+        _ = ((m + 1 : ℕ) : ℝ) * (m : ℝ) * ((1 - v 0) * (v 0 - v 1)) := by ring
+        _ ≤ ((m + 1 : ℕ) : ℝ) * (m : ℝ) * (ε * ε) :=
+            mul_le_mul_of_nonneg_left
+              (mul_le_mul hε0 (by linarith [hε1, hanti (Nat.zero_le 1)])
+                (by linarith [hanti (Nat.zero_le 1)]) hεnn) (by positivity)
+        _ = ((m + 1 : ℕ) : ℝ) * (m : ℝ) * ε ^ 2 := by ring
+    push_cast at ht1 ht2 ⊢; linarith
+
+lemma G_one_eq (u : ℕ → ℝ) : G u 1 1 = 1 - u 0 := by
+  rw [G_eq]; simp [G_zero]
+
+lemma G_two_eq (u : ℕ → ℝ) : G u 2 1 = (1 - u 0) * (1 + u 0 - 2 * u 1) := by
+  rw [G_eq, sum_range_succ, sum_range_succ, sum_range_zero]
+  simp only [Nat.choose_zero_right, Nat.cast_one, one_mul, Nat.sub_zero, G_zero, mul_one,
+    Nat.choose_one_right, G_one_eq]; norm_num; ring
+
+lemma small_lamL_Rstar_gt (M : HousemateLaw) (T : InfectiousPeriod) {lamL lamG : ℝ}
+    (hl : 0 < lamL) (hg : 0 < lamG) (hB : 1 < lamG * mean T) :
+    1 < mixedRstar M (laplace T) (mean T) lamL lamG := by
+  have _ := hg
+  set u := U (laplace T) lamL
+  set B := lamG * mean T
+  have hu : ∀ j, 0 < u j := fun j => laplace_pos T (mul_nonneg (Nat.cast_nonneg _) hl.le)
+  have hu1 : u 0 < 1 := by simpa [u, U] using laplace_lt_one T hl
+  have hanti : Antitone u := fun i j hij =>
+    laplace_anti T (mul_nonneg (Nat.cast_nonneg _) hl.le)
+      (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hl.le)
+  have hmu_ge : ∀ m : ℕ, 1 ≤ mu (laplace T) lamL (m + 1) := fun m => by
+    rw [mu_succ]
+    have hS := S_le u hanti (fun i => (hu i).le) m 1 hu1.le
+    rw [one_pow, mul_one] at hS
+    change (1 : ℝ) ≤ (m : ℝ) + 1 - S u m 1
+    linarith
+  have hBpos : 0 ≤ B := (one_pos.trans hB).le
+  have hRs : Summable (fun m : ℕ => M.pmf m * Rstar (m + 1) (laplace T) (mean T) lamL lamG) := by
+    have hdom : Summable (fun m : ℕ => M.pmf m * ((m : ℝ) + 1) * B) := M.summable_succ.mul_right B
+    refine Summable.of_nonneg_of_le
+      (fun m => mul_nonneg (M.nonneg m) (by
+        change 0 ≤ mu (laplace T) lamL (m + 1) * lamG * mean T
+        rw [mul_assoc]
+        exact mul_nonneg (by linarith [hmu_ge m]) hBpos))
+      (fun m => by
+        have hmu_le : mu (laplace T) lamL (m + 1) ≤ (m : ℝ) + 1 := by
+          rw [mu_succ, ← sum_succ_w]
+          calc ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * w u m j
+              ≤ ∑ j ∈ range (m + 1), ((m : ℝ) + 1) * w u m j :=
+                sum_le_sum fun j hj =>
+                  mul_le_mul_of_nonneg_right
+                    (by exact_mod_cast Nat.add_le_add_right (Nat.le_of_lt_succ (mem_range.mp hj)) 1)
+                    (w_pos hu hu1 hanti (Nat.le_of_lt_succ (mem_range.mp hj))).le
+            _ = (m : ℝ) + 1 := by rw [← mul_sum, w_sum, mul_one]
+        have hRle : Rstar (m + 1) (laplace T) (mean T) lamL lamG ≤ ((m : ℝ) + 1) * B := by
+          change mu (laplace T) lamL (m + 1) * lamG * mean T ≤ ((m : ℝ) + 1) * B
+          rw [mul_assoc]
+          exact mul_le_mul_of_nonneg_right hmu_le hBpos
+        calc M.pmf m * Rstar (m + 1) (laplace T) (mean T) lamL lamG
+            ≤ M.pmf m * (((m : ℝ) + 1) * B) := mul_le_mul_of_nonneg_left hRle (M.nonneg m)
+          _ = M.pmf m * ((m : ℝ) + 1) * B := by ring)
+      hdom
+  calc (1 : ℝ) < B := hB
+    _ = ∑' m : ℕ, M.pmf m * B := by rw [tsum_mul_right, M.sum_one, one_mul]
+    _ ≤ mixedRstar M (laplace T) (mean T) lamL lamG :=
+        (M.summable_pmf.mul_right B).tsum_le_tsum (fun m => mul_le_mul_of_nonneg_left (by
+          change B ≤ mu (laplace T) lamL (m + 1) * lamG * mean T
+          rw [mul_assoc]
+          exact le_mul_of_one_le_left hBpos (hmu_ge m)) (M.nonneg m)) hRs
+
+/-- Upper bound `μ_{M+1} ≤ 1 + M^2 * (1 - u 0)` from the `i = 0` term of `S`. -/
+lemma mu_succ_le_one_add {φ : ℝ → ℝ} {lamL : ℝ} (hu : ∀ j, 0 < U φ lamL j)
+    (hu1 : U φ lamL 0 < 1) (hanti : Antitone (U φ lamL)) (M : ℕ) :
+    mu φ lamL (M + 1) ≤ 1 + (M : ℝ) ^ 2 * (1 - U φ lamL 0) := by
+  set u := U φ lamL
+  rw [mu_succ]
+  have hSge : (M : ℝ) * u 0 ^ M ≤ S u M 1 := by
+    unfold S
+    have h0 : (M : ℝ) * u 0 ^ M = ((M : ℝ) - (0 : ℕ)) * ((M.choose 0 : ℝ) * u 0 ^ (M - 0) * G u 0 1) := by
+      simp [G_zero]
+    rw [h0]
+    refine single_le_sum (f := fun i : ℕ => ((M : ℝ) - (i : ℝ)) * ((M.choose i : ℝ) * u i ^ (M - i) * G u i 1))
+      (fun i hi => ?_) (mem_range.mpr (Nat.succ_pos M))
+    have hi' : i ≤ M := Nat.le_of_lt_succ (mem_range.mp hi)
+    have hi_r : (i : ℝ) ≤ M := by exact_mod_cast hi'
+    have h1 : (0 : ℝ) ≤ (M : ℝ) - (i : ℝ) := by linarith
+    have h2 : 0 ≤ G u i 1 := (G_pos i u hanti 1 hu1).le
+    have h3 : 0 ≤ u i := (hu i).le
+    positivity
+  have hbern : 1 - (M : ℝ) * (1 - u 0) ≤ u 0 ^ M := by
+    have h := one_add_mul_le_pow (show (-2 : ℝ) ≤ -(1 - u 0) by linarith [hu 0]) M
+    have he : 1 + -(1 - u 0) = u 0 := by ring
+    rw [he] at h
+    linarith
+  have h1 : (M : ℝ) * (1 - (M : ℝ) * (1 - u 0)) ≤ (M : ℝ) * u 0 ^ M :=
+    mul_le_mul_of_nonneg_left hbern (Nat.cast_nonneg M)
+  linarith
+
+/-- Derivative of the single-household vaccination threshold `RU (m + 1) ... c`. -/
+lemma RU_hasDeriv (m : ℕ) (φ : ℝ → ℝ) (mT lamL lamG c : ℝ) :
+    HasDerivAt (fun x => RU (m + 1) φ mT lamL lamG x)
+      (-(lamG * mT * ∑ v ∈ range (m + 1), (m.choose v : ℝ) * c ^ v * (1 - c) ^ (m - v) *
+        ((((m + 1 - v : ℕ) : ℝ) * mu φ lamL (m + 1 - v)) -
+          (((m - v : ℕ) : ℝ) * mu φ lamL (m - v))))) c := by
+  let h : ℕ → ℝ := fun k => (k : ℝ) * mu φ lamL k
+  have hfun : (fun x => RU (m + 1) φ mT lamL lamG x) = fun x =>
+      (lamG * mT / ((m : ℝ) + 1)) * ∑ v ∈ range (m + 2),
+        ((m + 1).choose v : ℝ) * x ^ v * (1 - x) ^ (m + 1 - v) * h (m + 1 - v) := by
+    ext x; unfold RU; rw [mul_sum]; refine sum_congr rfl fun v _ => by
+      dsimp [h]; push_cast; field_simp
+  rw [hfun]
+  have hd : HasDerivAt (fun x => ∑ v ∈ range (m + 2),
+      ((m + 1).choose v : ℝ) * x ^ v * (1 - x) ^ (m + 1 - v) * h (m + 1 - v))
+      (∑ v ∈ range (m + 2), ((m + 1).choose v : ℝ) *
+        ((v : ℝ) * c ^ (v - 1) * (1 - c) ^ (m + 1 - v) -
+          c ^ v * ((m + 1 - v : ℕ) : ℝ) * (1 - c) ^ (m - v)) * h (m + 1 - v)) c := by
+    refine HasDerivAt.fun_sum fun v _ => ?_
+    have h1 : HasDerivAt (fun x : ℝ => x ^ v) ((v : ℝ) * c ^ (v - 1)) c := hasDerivAt_pow v c
+    have h2 : HasDerivAt (fun x : ℝ => (1 - x) ^ (m + 1 - v))
+        (-(((m + 1 - v : ℕ) : ℝ) * (1 - c) ^ (m + 1 - v - 1))) c := by
+      have hi : HasDerivAt (fun x : ℝ => 1 - x) (-1) c :=
+        ((hasDerivAt_const c (1 : ℝ)).sub (hasDerivAt_id c)).congr_deriv (by ring)
+      exact ((hasDerivAt_pow (m + 1 - v) (1 - c)).comp c hi).congr_deriv (by ring)
+    have h3 : HasDerivAt (fun x : ℝ => ((m + 1).choose v : ℝ) * x ^ v * (1 - x) ^ (m + 1 - v) * h (m + 1 - v))
+        (((m + 1).choose v : ℝ) *
+          ((v : ℝ) * c ^ (v - 1) * (1 - c) ^ (m + 1 - v) +
+            c ^ v * -(((m + 1 - v : ℕ) : ℝ) * (1 - c) ^ (m + 1 - v - 1))) * h (m + 1 - v)) c := by
+      have hm1 := ((h1.mul h2).const_mul ((m + 1).choose v : ℝ)).mul_const (h (m + 1 - v))
+      exact hm1.congr_of_eventuallyEq (Eventually.of_forall fun x => by dsimp only [Pi.mul_apply]; ring)
+    refine h3.congr_deriv ?_
+    by_cases hv : v = 0
+    · subst hv; simp
+    · by_cases hvm : v = m + 1
+      · subst hvm; simp
+      · have he : m + 1 - v - 1 = m - v := by omega
+        rw [he]; ring
+  have hsum : ∑ v ∈ range (m + 2), ((m + 1).choose v : ℝ) *
+      ((v : ℝ) * c ^ (v - 1) * (1 - c) ^ (m + 1 - v) -
+        c ^ v * ((m + 1 - v : ℕ) : ℝ) * (1 - c) ^ (m - v)) * h (m + 1 - v) =
+      -((m : ℝ) + 1) * ∑ v ∈ range (m + 1), (m.choose v : ℝ) * c ^ v * (1 - c) ^ (m - v) *
+        (h (m + 1 - v) - h (m - v)) := by
+    have hs1 : ∑ v ∈ range (m + 2), ((m + 1).choose v : ℝ) * (v : ℝ) * c ^ (v - 1) *
+        (1 - c) ^ (m + 1 - v) * h (m + 1 - v) =
+        ((m : ℝ) + 1) * ∑ v ∈ range (m + 1), (m.choose v : ℝ) * c ^ v * (1 - c) ^ (m - v) * h (m - v) := by
+      rw [sum_range_succ']
+      simp only [Nat.cast_zero, mul_zero, zero_mul, add_zero, Nat.add_sub_cancel, mul_sum]
+      refine sum_congr rfl fun v _ => ?_
+      have hc := choose_shift m v
+      rw [Nat.add_sub_add_right]
+      push_cast
+      linear_combination (c ^ v * (1 - c) ^ (m - v) * h (m - v)) * hc
+    have hs2 : ∑ v ∈ range (m + 2), ((m + 1).choose v : ℝ) * ((m + 1 - v : ℕ) : ℝ) * c ^ v *
+        (1 - c) ^ (m - v) * h (m + 1 - v) =
+        ((m : ℝ) + 1) * ∑ v ∈ range (m + 1), (m.choose v : ℝ) * c ^ v * (1 - c) ^ (m - v) * h (m + 1 - v) := by
+      rw [sum_range_succ]
+      simp only [Nat.sub_self, Nat.cast_zero, mul_zero, zero_mul, add_zero, mul_sum]
+      refine sum_congr rfl fun v hv => ?_
+      have hv' : v ≤ m := by have := mem_range.mp hv; omega
+      have hc : ((m + 1).choose v : ℝ) * ((m + 1 - v : ℕ) : ℝ) = ((m : ℝ) + 1) * (m.choose v : ℝ) := by
+        have h1 := Nat.add_one_mul_choose_eq m v
+        have h2 := Nat.choose_succ_right_eq (m + 1) v
+        have h3 : (m + 1).choose v * (m + 1 - v) = (m + 1) * m.choose v := by
+          rw [← h2]; have := Nat.add_one_mul_choose_eq m v; exact this.symm
+        exact_mod_cast h3
+      linear_combination (c ^ v * (1 - c) ^ (m - v) * h (m + 1 - v)) * hc
+    have hsp : ∑ v ∈ range (m + 2), ((m + 1).choose v : ℝ) *
+        ((v : ℝ) * c ^ (v - 1) * (1 - c) ^ (m + 1 - v) -
+          c ^ v * ((m + 1 - v : ℕ) : ℝ) * (1 - c) ^ (m - v)) * h (m + 1 - v) =
+        (∑ v ∈ range (m + 2), ((m + 1).choose v : ℝ) * (v : ℝ) * c ^ (v - 1) *
+          (1 - c) ^ (m + 1 - v) * h (m + 1 - v)) -
+        (∑ v ∈ range (m + 2), ((m + 1).choose v : ℝ) * ((m + 1 - v : ℕ) : ℝ) * c ^ v *
+          (1 - c) ^ (m - v) * h (m + 1 - v)) := by
+      rw [← sum_sub_distrib]; exact sum_congr rfl fun v _ => by ring
+    rw [hsp, hs1, hs2, ← mul_sub, ← sum_sub_distrib, neg_mul, ← mul_neg]
+    congr 1; rw [← sum_neg_distrib]; exact sum_congr rfl fun v _ => by ring
+  refine (hd.const_mul (lamG * mT / ((m : ℝ) + 1))).congr_deriv ?_
+  rw [hsum]
+  have hmne : (m : ℝ) + 1 ≠ 0 := by positivity
+  field_simp [hmne]
+  rfl
+
+/-- Two-sided difference-quotient bound on `mixedRU` for small `λ_L`:
+`B ≤ (mixedRU c₁ - mixedRU c₂) / (c₂ - c₁) ≤ B * (1 + C_M * (1 - u 0))`. -/
+lemma mixedRU_diff_bounds (M : HousemateLaw)
+    (h3 : Summable (fun m : ℕ => (m : ℝ) ^ 3 * M.pmf m))
+    (T : InfectiousPeriod) {lamL lamG : ℝ} (hl : 0 < lamL) (hg : 0 < lamG)
+    {c₁ c₂ : ℝ} (hc1 : 0 ≤ c₁) (hcd : c₁ < c₂) (hc2 : c₂ ≤ 1) :
+    let B := lamG * mean T
+    let C := ∑' m : ℕ, ((m : ℝ) + 1) * (m : ℝ) ^ 2 * M.pmf m
+    B * (c₂ - c₁) ≤ mixedRU M (laplace T) (mean T) lamL lamG c₁ -
+        mixedRU M (laplace T) (mean T) lamL lamG c₂ ∧
+    mixedRU M (laplace T) (mean T) lamL lamG c₁ -
+        mixedRU M (laplace T) (mean T) lamL lamG c₂ ≤
+      B * (1 + C * (1 - laplace T lamL)) * (c₂ - c₁) := by
+  intro B C
+  set u := U (laplace T) lamL
+  have hB : 0 < B := mul_pos hg T.mean_pos
+  have hu : ∀ j, 0 < u j := fun j => laplace_pos T (by positivity)
+  have hu1 : u 0 < 1 := by simpa [u, U] using laplace_lt_one T hl
+  have hanti : Antitone u := fun i j hij =>
+    laplace_anti T (by positivity) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hl.le)
+  have hε0 : 0 ≤ 1 - u 0 := by linarith [hu1]
+  have hVs : ∀ c ∈ Set.Icc (0 : ℝ) 1, Summable (fun m : ℕ => M.pmf m * RU (m + 1) (laplace T) (mean T) lamL lamG c) :=
+    fun c hc => Summable.of_nonneg_of_le
+      (fun m => mul_nonneg (M.nonneg m) (by rw [RU_eq]; exact mul_nonneg hB.le (vw_moment_nonneg hu hu1 hanti m hc.1 hc.2)))
+      (fun m => by
+        rw [RU_eq]
+        have := mul_le_mul_of_nonneg_left (vw_moment_le hu hu1 hanti m hc.1 hc.2) hB.le
+        have := mul_le_mul_of_nonneg_left this (M.nonneg m); linarith)
+      (M.summable_succ.mul_left B)
+  have h2 : Summable (fun m : ℕ => (m : ℝ) ^ 2 * M.pmf m) :=
+    Summable.of_nonneg_of_le (fun m => mul_nonneg (sq_nonneg _) (M.nonneg m)) (fun m => by
+      have hm : (m : ℝ) ^ 2 ≤ (m : ℝ) ^ 3 ∨ m = 0 := by
+        cases m with
+        | zero => right; rfl
+        | succ m =>
+          left
+          have h1 : (1 : ℝ) ≤ ((m + 1 : ℕ) : ℝ) := by exact_mod_cast Nat.succ_pos m
+          nlinarith
+      rcases hm with h | rfl
+      · exact mul_le_mul_of_nonneg_right h (M.nonneg m)
+      · simp) h3
+  have hCs : Summable (fun m : ℕ => ((m : ℝ) + 1) * (m : ℝ) ^ 2 * M.pmf m) :=
+    (h3.add h2).congr fun m => by ring
+  constructor
+  · -- Lower bound from `vw_moment c = (1 - c) * (m + 1 - S_c)` and `S_mono`
+    have hrow_lo : ∀ m : ℕ, B * (c₂ - c₁) ≤
+        RU (m + 1) (laplace T) (mean T) lamL lamG c₁ - RU (m + 1) (laplace T) (mean T) lamL lamG c₂ := by
+      intro m
+      rw [RU_eq, RU_eq, ← mul_sub, vw_moment, vw_moment]
+      have hA : ∀ e : ℝ, 0 ≤ e → e ≤ 1 → Antitone (fun j => 1 - (1 - e) + (1 - e) * u j) := by
+        intro e _ he1 i j hij; have := mul_le_mul_of_nonneg_left (hanti hij) (by linarith : 0 ≤ 1 - e); simp only; linarith
+      have hP : ∀ e : ℝ, 0 ≤ e → e ≤ 1 → ∀ j, 0 ≤ 1 - (1 - e) + (1 - e) * u j := by
+        intro e _ he1 j; have := mul_nonneg (by linarith : 0 ≤ 1 - e) (hu j).le; linarith
+      have hT : ∀ e : ℝ, 0 ≤ e → e ≤ 1 → 1 - (1 - e) + (1 - e) * u 0 ≤ 1 := by
+        intro e _ he1; have := mul_le_mul_of_nonneg_left hu1.le (by linarith : 0 ≤ 1 - e); linarith
+      have hS := S_mono m _ _ (hA c₁ hc1 (hcd.le.trans hc2)) (hA c₂ (hc1.trans hcd.le) hc2)
+        (hP c₁ hc1 (hcd.le.trans hc2)) (fun j => by
+          have := mul_le_mul_of_nonneg_left ((hanti (Nat.zero_le j)).trans hu1.le) (by linarith : 0 ≤ c₂ - c₁)
+          linarith) 1 (hT c₂ (hc1.trans hcd.le) hc2)
+      have hSc1 := S_le _ (hA c₁ hc1 (hcd.le.trans hc2)) (hP c₁ hc1 (hcd.le.trans hc2)) m 1 (hT c₁ hc1 (hcd.le.trans hc2))
+      rw [one_pow, mul_one] at hSc1
+      have : c₂ - c₁ ≤ (1 - c₁) * ((m : ℝ) + 1 - S (fun j => 1 - (1 - c₁) + (1 - c₁) * u j) m 1) -
+          (1 - c₂) * ((m : ℝ) + 1 - S (fun j => 1 - (1 - c₂) + (1 - c₂) * u j) m 1) := by nlinarith
+      exact mul_le_mul_of_nonneg_left this hB.le
+    calc B * (c₂ - c₁) = ∑' m : ℕ, M.pmf m * (B * (c₂ - c₁)) := by rw [tsum_mul_right, M.sum_one, one_mul]
+      _ ≤ ∑' m : ℕ, M.pmf m * (RU (m + 1) (laplace T) (mean T) lamL lamG c₁ -
+            RU (m + 1) (laplace T) (mean T) lamL lamG c₂) :=
+          (M.summable_pmf.mul_right _).tsum_le_tsum (fun m => mul_le_mul_of_nonneg_left (hrow_lo m) (M.nonneg m))
+            (((hVs c₁ ⟨hc1, hcd.le.trans hc2⟩).sub (hVs c₂ ⟨hc1.trans hcd.le, hc2⟩)).congr fun m => by ring)
+      _ = _ := by
+          unfold mixedRU
+          rw [← (hVs c₁ ⟨hc1, hcd.le.trans hc2⟩).tsum_sub (hVs c₂ ⟨hc1.trans hcd.le, hc2⟩)]
+          exact tsum_congr fun m => by ring
+  · -- Upper bound from `RU_hasDeriv` and `h(k) - h(k-1) ≤ 1 + (m+1) * m^2 * (1 - u 0)`
+    have hrow_hi : ∀ m : ℕ,
+        RU (m + 1) (laplace T) (mean T) lamL lamG c₁ - RU (m + 1) (laplace T) (mean T) lamL lamG c₂ ≤
+        B * (1 + ((m : ℝ) + 1) * (m : ℝ) ^ 2 * (1 - u 0)) * (c₂ - c₁) := by
+      intro m
+      have hmvt := Convex.image_sub_le_mul_sub_of_deriv_le
+        (f := -fun x => RU (m + 1) (laplace T) (mean T) lamL lamG x)
+        (C := B * (1 + ((m : ℝ) + 1) * (m : ℝ) ^ 2 * (1 - u 0)))
+        (convex_Icc c₁ c₂)
+        (by change ContinuousOn (fun x => -RU (m + 1) (laplace T) (mean T) lamL lamG x) _; unfold RU; fun_prop)
+        (fun x _ => ((RU_hasDeriv m (laplace T) (mean T) lamL lamG x).neg).differentiableAt.differentiableWithinAt)
+        (fun x hx => by
+          have hx0 : 0 ≤ x := hc1.trans (interior_subset hx).1
+          have hx1 : x ≤ 1 := (interior_subset hx).2.trans hc2
+          rw [((RU_hasDeriv m (laplace T) (mean T) lamL lamG x).neg).deriv, neg_neg]
+          refine mul_le_mul_of_nonneg_left ?_ hB.le
+          have hsum_bin : ∑ v ∈ range (m + 1), (m.choose v : ℝ) * x ^ v * (1 - x) ^ (m - v) = 1 := by
+            calc ∑ v ∈ range (m + 1), (m.choose v : ℝ) * x ^ v * (1 - x) ^ (m - v)
+                = ∑ v ∈ range (m + 1), x ^ v * (1 - x) ^ (m - v) * (m.choose v : ℝ) :=
+                  sum_congr rfl fun v _ => by ring
+              _ = (x + (1 - x)) ^ m := (add_pow x (1 - x) m).symm
+              _ = 1 := by rw [add_sub_cancel, one_pow]
+          calc ∑ v ∈ range (m + 1), (m.choose v : ℝ) * x ^ v * (1 - x) ^ (m - v) *
+                  ((((m + 1 - v : ℕ) : ℝ) * mu (laplace T) lamL (m + 1 - v)) -
+                    (((m - v : ℕ) : ℝ) * mu (laplace T) lamL (m - v)))
+              ≤ ∑ v ∈ range (m + 1), (m.choose v : ℝ) * x ^ v * (1 - x) ^ (m - v) *
+                  (1 + ((m : ℝ) + 1) * (m : ℝ) ^ 2 * (1 - u 0)) := by
+                refine sum_le_sum fun v hv => ?_
+                have hv' : v ≤ m := Nat.le_of_lt_succ (mem_range.mp hv)
+                have h1x : 0 ≤ 1 - x := by linarith
+                have hbw : 0 ≤ (m.choose v : ℝ) * x ^ v * (1 - x) ^ (m - v) := by positivity
+                refine mul_le_mul_of_nonneg_left ?_ hbw
+                have hk_ge : mu (laplace T) lamL (m - v) ≥ if m - v = 0 then 0 else 1 := by
+                  split_ifs with hz
+                  · rw [hz]; simp [mu]
+                  · obtain ⟨r, hr⟩ : ∃ r, m - v = r + 1 := ⟨m - v - 1, by omega⟩
+                    rw [hr, mu_succ]
+                    have := S_le u hanti (fun i => (hu i).le) r 1 hu1.le
+                    rw [one_pow, mul_one] at this; linarith
+                have hlo_h : ((m - v : ℕ) : ℝ) ≤ ((m - v : ℕ) : ℝ) * mu (laplace T) lamL (m - v) := by
+                  by_cases hz : m - v = 0
+                  · simp [hz]
+                  · simp only [if_neg hz] at hk_ge
+                    exact le_mul_of_one_le_right (Nat.cast_nonneg _) hk_ge
+                have hhi_h : mu (laplace T) lamL (m + 1 - v) ≤ 1 + (m : ℝ) ^ 2 * (1 - u 0) := by
+                  have he : m + 1 - v = (m - v) + 1 := by omega
+                  rw [he]
+                  have hmu := mu_succ_le_one_add hu hu1 hanti (m - v)
+                  have hle : ((m - v : ℕ) : ℝ) ≤ (m : ℝ) := by exact_mod_cast Nat.sub_le m v
+                  have hsq : ((m - v : ℕ) : ℝ) ^ 2 ≤ (m : ℝ) ^ 2 :=
+                    pow_le_pow_left₀ (Nat.cast_nonneg _) hle 2
+                  linarith [mul_le_mul_of_nonneg_right hsq hε0]
+                have hmv_eq : ((m + 1 - v : ℕ) : ℝ) = ((m - v : ℕ) : ℝ) + 1 := by
+                  exact_mod_cast (show m + 1 - v = (m - v) + 1 by omega)
+                have hmv_le : ((m + 1 - v : ℕ) : ℝ) ≤ (m : ℝ) + 1 := by
+                  exact_mod_cast (Nat.sub_le (m + 1) v)
+                have hmul_hi : ((m + 1 - v : ℕ) : ℝ) * mu (laplace T) lamL (m + 1 - v) ≤
+                    ((m + 1 - v : ℕ) : ℝ) * (1 + (m : ℝ) ^ 2 * (1 - u 0)) :=
+                  mul_le_mul_of_nonneg_left hhi_h (Nat.cast_nonneg _)
+                have hterm : ((m + 1 - v : ℕ) : ℝ) * ((m : ℝ) ^ 2 * (1 - u 0)) ≤
+                    ((m : ℝ) + 1) * ((m : ℝ) ^ 2 * (1 - u 0)) :=
+                  mul_le_mul_of_nonneg_right hmv_le (mul_nonneg (sq_nonneg _) hε0)
+                linarith
+            _ = 1 + ((m : ℝ) + 1) * (m : ℝ) ^ 2 * (1 - u 0) := by rw [← sum_mul, hsum_bin, one_mul])
+        c₁ (Set.left_mem_Icc.mpr hcd.le) c₂ (Set.right_mem_Icc.mpr hcd.le) hcd.le
+      dsimp only [Pi.neg_apply] at hmvt
+      linarith
+    calc mixedRU M (laplace T) (mean T) lamL lamG c₁ -
+            mixedRU M (laplace T) (mean T) lamL lamG c₂
+        = ∑' m : ℕ, M.pmf m * (RU (m + 1) (laplace T) (mean T) lamL lamG c₁ -
+            RU (m + 1) (laplace T) (mean T) lamL lamG c₂) := by
+          unfold mixedRU
+          rw [← (hVs c₁ ⟨hc1, hcd.le.trans hc2⟩).tsum_sub (hVs c₂ ⟨hc1.trans hcd.le, hc2⟩)]
+          exact tsum_congr fun m => by ring
+      _ ≤ ∑' m : ℕ, M.pmf m * (B * (1 + ((m : ℝ) + 1) * (m : ℝ) ^ 2 * (1 - u 0)) * (c₂ - c₁)) :=
+          (((hVs c₁ ⟨hc1, hcd.le.trans hc2⟩).sub (hVs c₂ ⟨hc1.trans hcd.le, hc2⟩)).congr fun m => by ring).tsum_le_tsum
+            (fun m => mul_le_mul_of_nonneg_left (hrow_hi m) (M.nonneg m))
+            (((M.summable_pmf.mul_left (B * (c₂ - c₁))).add (hCs.mul_left (B * (c₂ - c₁) * (1 - u 0)))).congr fun m => by ring)
+      _ = B * (1 + C * (1 - laplace T lamL)) * (c₂ - c₁) := by
+          have heq : (fun m : ℕ => M.pmf m * (B * (1 + ((m : ℝ) + 1) * (m : ℝ) ^ 2 * (1 - u 0)) * (c₂ - c₁))) =
+              fun m : ℕ => (B * (c₂ - c₁)) * M.pmf m + (B * (c₂ - c₁) * (1 - u 0)) * (((m : ℝ) + 1) * (m : ℝ) ^ 2 * M.pmf m) := by
+            ext m; ring
+          rw [heq, (M.summable_pmf.mul_left _).tsum_add (hCs.mul_left _), tsum_mul_left, tsum_mul_left, M.sum_one]
+          change B * (c₂ - c₁) * 1 + B * (c₂ - c₁) * (1 - u 0) * C = _
+          have hu0e : u 0 = laplace T lamL := by simp [u, U]
+          rw [hu0e]; ring
+
+/-- `πHat(lamL) → 1 / B` as `lamL → 0⁺` for any `HousemateLaw` and `B = lamG * mean T > 1`. -/
+lemma tendsto_piHat_zero (M : HousemateLaw) (T : InfectiousPeriod) {lamG : ℝ}
+    (hg : 0 < lamG) (hB : 1 < lamG * mean T) :
+    ∀ δ > 0, ∀ᶠ lamL in nhdsWithin 0 (Set.Ioi 0), ∀ πHat : ℝ,
+      πHat ∈ Set.Ioo (0 : ℝ) 1 → mixedRDI M (laplace T) (mean T) lamL lamG πHat = 1 →
+      |πHat - (lamG * mean T)⁻¹| < δ := by
+  have _ := hg
+  intro δ hδ
+  set B := lamG * mean T
+  have hBpos : 0 < B := by linarith
+  have hC : 0 ≤ ∑' m : ℕ, (m : ℝ) ^ 2 * M.pmf m → True := fun _ => trivial
+  -- Use `|mixedRDI lamL x - B * x| ≤ B * (∑' m^2 pmf) * (1 - u 0)`? Better: use `tendsto_tsum` directly!
+  have hRDI_zero : ∀ x ∈ Set.Icc (0 : ℝ) 1,
+      Tendsto (fun lamL : ℝ => mixedRDI M (laplace T) (mean T) lamL lamG x)
+        (nhdsWithin 0 (Set.Ioi 0)) (nhds (B * x)) := by
+    intro x hx
+    have hrow : ∀ lamL > 0, mixedRDI M (laplace T) (mean T) lamL lamG x =
+        ∑' m : ℕ, M.pmf m * (B * Ef (U (laplace T) lamL) m x) :=
+      fun lamL _ => tsum_congr fun m => by rw [RDI_eq _ _ _ _ _ m]; rfl
+    have hlim : Tendsto (fun lamL : ℝ => ∑' m : ℕ, M.pmf m * (B * Ef (U (laplace T) lamL) m x))
+        (nhdsWithin 0 (Set.Ioi 0)) (nhds (∑' m : ℕ, M.pmf m * (B * x))) := by
+      refine tendsto_tsum_of_dominated_convergence (M.summable_succ.mul_right B) ?_ ?_
+      · intro m
+        have hEf : Tendsto (fun lamL : ℝ => Ef (U (laplace T) lamL) m x) (nhdsWithin 0 (Set.Ioi 0))
+            (nhds (∑ j ∈ range (m + 1), ((j : ℝ) + 1) * (if j = 0 then x else 0))) := by
+          unfold Ef w
+          refine tendsto_finsetSum _ fun j _ => ?_
+          have hu_lim : ∀ i : ℕ, Tendsto (fun lamL : ℝ => U (laplace T) lamL i)
+              (nhdsWithin 0 (Set.Ioi 0)) (nhds 1) := fun i => by
+            have := tendsto_one_sub_laplace_div T (i + 1)
+            have hmul : Tendsto (fun lamL : ℝ => (1 - laplace T (((i + 1 : ℕ) : ℝ) * lamL)) / lamL * lamL)
+                (nhdsWithin 0 (Set.Ioi 0)) (nhds (((i + 1 : ℕ) : ℝ) * mean T * 0)) :=
+              this.mul (tendsto_nhdsWithin_of_tendsto_nhds tendsto_id)
+            rw [mul_zero] at hmul
+            have : Tendsto (fun lamL : ℝ => 1 - (1 - laplace T (((i + 1 : ℕ) : ℝ) * lamL)))
+                (nhdsWithin 0 (Set.Ioi 0)) (nhds (1 - 0)) :=
+              tendsto_const_nhds.sub (hmul.congr' (by
+                filter_upwards [self_mem_nhdsWithin] with lamL hlam
+                have hlp : 0 < lamL := hlam
+                field_simp [hlp.ne']))
+            simpa [U] using this
+          have hG_lim : ∀ i : ℕ, Tendsto (fun lamL : ℝ => G (U (laplace T) lamL) i 1)
+              (nhdsWithin 0 (Set.Ioi 0)) (nhds (if i = 0 then 1 else 0)) := by
+            intro i; cases i with
+            | zero => simp [G_zero]
+            | succ i =>
+              simp only [Nat.succ_ne_zero, if_false]
+              refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
+                (show Tendsto (fun lamL : ℝ => ((i + 1).factorial : ℝ) *
+                    (((i + 1 : ℕ) : ℝ) * (1 - laplace T lamL)) ^ (i + 1)) (nhdsWithin 0 (Set.Ioi 0)) (nhds 0) by
+                  have h1 : Tendsto (fun lamL : ℝ => 1 - laplace T lamL) (nhdsWithin 0 (Set.Ioi 0)) (nhds 0) := by
+                    have := (tendsto_one_sub_laplace_div T 1).mul (tendsto_nhdsWithin_of_tendsto_nhds tendsto_id)
+                    rw [mul_zero] at this
+                    exact this.congr' (by
+                      filter_upwards [self_mem_nhdsWithin] with lamL hlam
+                      have hlp : 0 < lamL := hlam
+                      simp only [Nat.cast_one, one_mul]
+                      exact div_mul_cancel₀ _ hlp.ne')
+                  simpa using ((h1.const_mul _).pow (i + 1)).const_mul _) ?_ ?_
+              · filter_upwards [self_mem_nhdsWithin] with lamL hlam
+                have hlp : 0 < lamL := hlam
+                have hanti : Antitone (U (laplace T) lamL) := fun a b hab =>
+                  laplace_anti T (mul_nonneg (Nat.cast_nonneg _) hlp.le) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hab 1) hlp.le)
+                have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hlp
+                exact (G_pos (i + 1) _ hanti 1 hu1).le
+              · filter_upwards [self_mem_nhdsWithin] with lamL hlam
+                have hlp : 0 < lamL := hlam
+                have hanti : Antitone (U (laplace T) lamL) := fun a b hab =>
+                  laplace_anti T (mul_nonneg (Nat.cast_nonneg _) hlp.le) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hab 1) hlp.le)
+                have hle1 : ∀ k, U (laplace T) lamL k ≤ 1 := fun k =>
+                  (laplace_lt_one T (mul_pos (by exact_mod_cast Nat.succ_pos k) hlp)).le
+                calc G (U (laplace T) lamL) (i + 1) 1
+                    ≤ ((i + 1).factorial : ℝ) * ∏ k ∈ range (i + 1), (1 - U (laplace T) lamL k) :=
+                      G_le_factorial_prod (i + 1) _ hanti hle1
+                  _ ≤ ((i + 1).factorial : ℝ) * ∏ _k ∈ range (i + 1), (((i + 1 : ℕ) : ℝ) * (1 - laplace T lamL)) := by
+                      refine mul_le_mul_of_nonneg_left (prod_le_prod (fun k _ => by linarith [hle1 k]) fun k hk => ?_) (by positivity)
+                      calc 1 - U (laplace T) lamL k
+                          ≤ ((k + 1 : ℕ) : ℝ) * (1 - laplace T lamL) := one_sub_laplace_mul_le T (k + 1) hlp.le
+                        _ ≤ ((i + 1 : ℕ) : ℝ) * (1 - laplace T lamL) :=
+                            mul_le_mul_of_nonneg_right (by exact_mod_cast (by have := mem_range.mp hk; omega : k + 1 ≤ i + 1))
+                              (by linarith [laplace_lt_one T hlp])
+                  _ = ((i + 1).factorial : ℝ) * (((i + 1 : ℕ) : ℝ) * (1 - laplace T lamL)) ^ (i + 1) := by
+                      rw [prod_const, card_range]
+          have hlim_j := (((hu_lim j).pow (m - j)).const_mul (m.choose j : ℝ)).mul (hG_lim j) |>.mul_const (x ^ (j + 1)) |>.const_mul ((j : ℝ) + 1)
+          refine hlim_j.trans_eq ?_
+          cases j <;> simp
+        have hsum_val : ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * (if j = 0 then x else 0) = x := by
+          rw [sum_range_succ']; simp
+        rw [hsum_val] at hEf
+        exact (hEf.const_mul B).const_mul (M.pmf m)
+      · filter_upwards [self_mem_nhdsWithin] with lamL hlam m
+        have hlp : 0 < lamL := hlam
+        have hu : ∀ j, 0 < U (laplace T) lamL j := fun j => laplace_pos T (mul_nonneg (Nat.cast_nonneg _) hlp.le)
+        have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hlp
+        have hanti : Antitone (U (laplace T) lamL) := fun i j hij =>
+          laplace_anti T (mul_nonneg (Nat.cast_nonneg _) hlp.le)
+            (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hlp.le)
+        rw [Real.norm_of_nonneg (mul_nonneg (M.nonneg m) (mul_nonneg hBpos.le (Ef_nonneg hu hu1 hanti m hx.1)))]
+        have hle := Ef_le hu hu1 hanti m hx.1 hx.2
+        have hpmf := M.nonneg m
+        calc M.pmf m * (B * Ef (U (laplace T) lamL) m x)
+            ≤ M.pmf m * (B * ((m : ℝ) + 1)) := mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hle hBpos.le) hpmf
+          _ = M.pmf m * ((m : ℝ) + 1) * B := by ring
+    rw [tsum_mul_right, M.sum_one, one_mul] at hlim
+    exact hlim.congr' (by filter_upwards [self_mem_nhdsWithin] with lamL hlam; exact (hrow lamL hlam).symm)
+  set x₁ := max (B⁻¹ - δ / 2) (B⁻¹ / 2)
+  set x₂ := min (B⁻¹ + δ / 2) ((B⁻¹ + 1) / 2)
+  have hBinv0 : 0 < B⁻¹ := inv_pos.mpr hBpos
+  have hBinv1 : B⁻¹ < 1 := inv_lt_one_of_one_lt₀ hB
+  have hx10 : 0 < x₁ := lt_of_lt_of_le (by linarith) (le_max_right _ _)
+  have hx1_lt : x₁ < B⁻¹ := max_lt (by linarith) (by linarith)
+  have hx2_gt : B⁻¹ < x₂ := lt_min (by linarith) (by linarith)
+  have hx21 : x₂ < 1 := lt_of_le_of_lt (min_le_right _ _) (by linarith)
+  have hl1 : B * x₁ < 1 := by calc B * x₁ < B * B⁻¹ := mul_lt_mul_of_pos_left hx1_lt hBpos
+    _ = 1 := mul_inv_cancel₀ hBpos.ne'
+  have hl2 : 1 < B * x₂ := by calc (1 : ℝ) = B * B⁻¹ := (mul_inv_cancel₀ hBpos.ne').symm
+    _ < B * x₂ := mul_lt_mul_of_pos_left hx2_gt hBpos
+  have h1 := (tendsto_order.mp (hRDI_zero x₁ ⟨hx10.le, (hx1_lt.trans hBinv1).le⟩)).2 1 hl1
+  have h2 := (tendsto_order.mp (hRDI_zero x₂ ⟨(hBinv0.trans hx2_gt).le, hx21.le⟩)).1 1 hl2
+  filter_upwards [h1, h2, self_mem_nhdsWithin] with lamL hlt1 hgt2 hlam πHat hπh heq
+  have hlp : 0 < lamL := hlam
+  have hu : ∀ j, 0 < U (laplace T) lamL j := fun j => laplace_pos T (mul_nonneg (Nat.cast_nonneg _) hlp.le)
+  have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hlp
+  have hanti : Antitone (U (laplace T) lamL) := fun i j hij =>
+    laplace_anti T (mul_nonneg (Nat.cast_nonneg _) hlp.le)
+      (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hlp.le)
+  have hDmono : ∀ a b : ℝ, 0 ≤ a → a < b → b ≤ 1 →
+      mixedRDI M (laplace T) (mean T) lamL lamG a < mixedRDI M (laplace T) (mean T) lamL lamG b := by
+    intro a b ha hab hb
+    have hDs : ∀ z ∈ Set.Icc (0 : ℝ) 1, Summable (fun m : ℕ => M.pmf m * (B * Ef (U (laplace T) lamL) m z)) :=
+      fun z hz => Summable.of_nonneg_of_le
+        (fun m => mul_nonneg (M.nonneg m) (mul_nonneg hBpos.le (Ef_nonneg hu hu1 hanti m hz.1)))
+        (fun m => by
+          have := mul_le_mul_of_nonneg_left (Ef_le hu hu1 hanti m hz.1 hz.2) hBpos.le
+          have := mul_le_mul_of_nonneg_left this (M.nonneg m); linarith)
+        (M.summable_succ.mul_left B)
+    obtain ⟨m₀, _, hm₀⟩ := M.has_pos
+    have hrow : ∀ z, mixedRDI M (laplace T) (mean T) lamL lamG z =
+        ∑' m : ℕ, M.pmf m * (B * Ef (U (laplace T) lamL) m z) :=
+      fun z => tsum_congr fun m => by rw [RDI_eq _ _ _ _ _ m]; rfl
+    rw [hrow a, hrow b]
+    exact (hDs a ⟨ha, hab.le.trans hb⟩).tsum_lt_tsum (i := m₀)
+      (fun m => mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left (Ef_strictMono hu hu1 hanti m ha hab).le hBpos.le) (M.nonneg m))
+      (mul_lt_mul_of_pos_left (mul_lt_mul_of_pos_left (Ef_strictMono hu hu1 hanti m₀ ha hab) hBpos) hm₀)
+      (hDs b ⟨ha.trans hab.le, hb⟩)
+  have hL : x₁ < πHat := by
+    by_contra hc; rcases (not_lt.mp hc).lt_or_eq with h | h
+    · have := hDmono πHat x₁ hπh.1.le h (hx1_lt.trans hBinv1).le; rw [heq] at this; linarith
+    · rw [← h, heq] at hlt1; exact lt_irrefl 1 hlt1
+  have hU : πHat < x₂ := by
+    by_contra hc; rcases (not_lt.mp hc).lt_or_eq with h | h
+    · have := hDmono x₂ πHat (hBinv0.trans hx2_gt).le h hπh.2.le; rw [heq] at this; linarith
+    · rw [h, heq] at hgt2; exact lt_irrefl 1 hgt2
+  rw [abs_lt]; constructor <;> linarith [le_max_left (B⁻¹ - δ / 2) (B⁻¹ / 2), min_le_left (B⁻¹ + δ / 2) ((B⁻¹ + 1) / 2)]
+
+/-- Helper: `meanM M - varM M = meanM M ^ 2 - factM2 M`. -/
+lemma meanM_sub_varM (M : HousemateLaw) (h2 : Summable (fun m : ℕ => (m : ℝ) ^ 2 * M.pmf m)) :
+    meanM M - varM M = meanM M ^ 2 - factM2 M := by
+  unfold varM factM2 meanM
+  have hf : (fun m : ℕ => (m : ℝ) * ((m : ℝ) - 1) * M.pmf m) =
+      fun m : ℕ => (m : ℝ) ^ 2 * M.pmf m - (m : ℝ) * M.pmf m := by ext m; ring
+  rw [hf, h2.tsum_sub M.summable_mean]; ring
+
+private lemma mixedRDI_strictMono_fin (M : HousemateLaw) (T : InfectiousPeriod) {lamL lamG a b : ℝ}
+    (hl : 0 < lamL) (hg : 0 < lamG) (ha : 0 ≤ a) (hab : a < b) (hb : b ≤ 1) :
+    mixedRDI M (laplace T) (mean T) lamL lamG a < mixedRDI M (laplace T) (mean T) lamL lamG b := by
+  set B := lamG * mean T
+  have hB : 0 < B := mul_pos hg T.mean_pos
+  have hu : ∀ j, 0 < U (laplace T) lamL j := fun j => laplace_pos T (mul_nonneg (Nat.cast_nonneg _) hl.le)
+  have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hl
+  have hanti : Antitone (U (laplace T) lamL) := fun i j hij =>
+    laplace_anti T (mul_nonneg (Nat.cast_nonneg _) hl.le)
+      (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hl.le)
+  have hDs : ∀ z ∈ Set.Icc (0 : ℝ) 1, Summable (fun m : ℕ => M.pmf m * (B * Ef (U (laplace T) lamL) m z)) :=
+    fun z hz => Summable.of_nonneg_of_le
+      (fun m => mul_nonneg (M.nonneg m) (mul_nonneg hB.le (Ef_nonneg hu hu1 hanti m hz.1)))
+      (fun m => by
+        have := mul_le_mul_of_nonneg_left (Ef_le hu hu1 hanti m hz.1 hz.2) hB.le
+        have := mul_le_mul_of_nonneg_left this (M.nonneg m); linarith)
+      (M.summable_succ.mul_left B)
+  obtain ⟨m₀, _, hm₀⟩ := M.has_pos
+  have hrow : ∀ z, mixedRDI M (laplace T) (mean T) lamL lamG z =
+      ∑' m : ℕ, M.pmf m * (B * Ef (U (laplace T) lamL) m z) :=
+    fun z => tsum_congr fun m => by rw [RDI_eq _ _ _ _ _ m]; rfl
+  rw [hrow a, hrow b]
+  exact (hDs a ⟨ha, hab.le.trans hb⟩).tsum_lt_tsum (i := m₀)
+    (fun m => mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left (Ef_strictMono hu hu1 hanti m ha hab).le hB.le) (M.nonneg m))
+    (mul_lt_mul_of_pos_left (mul_lt_mul_of_pos_left (Ef_strictMono hu hu1 hanti m₀ ha hab) hB) hm₀)
+    (hDs b ⟨ha.trans hab.le, hb⟩)
+
+private lemma small_lamL_split_eq (M : HousemateLaw) (T : InfectiousPeriod) {lamL lamG π p : ℝ}
+    (hl : 0 < lamL) (hg : 0 < lamG)
+    (hπ : π ∈ Set.Ioo (0 : ℝ) 1) (hRDI : mixedRDI M (laplace T) (mean T) lamL lamG π = 1)
+    (hp_def : p = mixedSurv M (laplace T) lamL π) (hp0 : 0 < p) (hpπ : p < π) :
+    (1 - mixedRU M (laplace T) (mean T) lamL lamG (1 - p)) / lamL ^ 2 =
+    (lamG * mean T) * ((mixedD M (U (laplace T) lamL) π 1 - mixedU M (U (laplace T) lamL) p 1) / lamL ^ 2 +
+      (∑' m : ℕ, M.pmf m * ∑ j ∈ Ico 2 (m + 1),
+        (j : ℝ) * (w (U (laplace T) lamL) m j * π ^ (j + 1) -
+          vw (U (laplace T) lamL) m (1 - p) j)) / lamL ^ 2) := by
+  have _ := hg
+  set B := lamG * mean T
+  set u := U (laplace T) lamL
+  have hu : ∀ j, 0 < u j := fun j => laplace_pos T (mul_nonneg (Nat.cast_nonneg _) hl.le)
+  have hu1 : u 0 < 1 := by simpa [u, U] using laplace_lt_one T hl
+  have hanti : Antitone u := fun i j hij =>
+    laplace_anti T (mul_nonneg (Nat.cast_nonneg _) hl.le)
+      (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hl.le)
+  have hp1 : p < 1 := hpπ.trans hπ.2
+  have hDid := mixed_D_identities M (mT := mean T) (lamG := lamG) (laplace_zero T) hu hu1 hanti hπ.1.le hπ.2.le
+  have hUid := mixed_U_identities M (mT := mean T) (lamG := lamG) hu hu1 hanti hp0.le hp1.le
+  have hmass_eq : (∑' j : ℕ, mixedD M u π j) = ∑' j : ℕ, mixedU M u p j := by
+    rw [← hDid.2.1, hUid.2.1, ← hp_def]
+  have hR_sub : 1 - mixedRU M (laplace T) (mean T) lamL lamG (1 - p) =
+      B * ∑' j : ℕ, (j : ℝ) * (mixedD M u π j - mixedU M u p j) := by
+    calc 1 - mixedRU M (laplace T) (mean T) lamL lamG (1 - p)
+        = mixedRDI M (laplace T) (mean T) lamL lamG π -
+          mixedRU M (laplace T) (mean T) lamL lamG (1 - p) := by rw [hRDI]
+      _ = B * ∑' j : ℕ, (j : ℝ) * (mixedD M u π j - mixedU M u p j) := by
+          rw [hDid.2.2.2, hUid.2.2.2, ← mul_sub]
+          congr 1
+          rw [← hDid.2.2.1.tsum_sub hUid.2.2.1, ← sub_zero (∑' j : ℕ, _),
+            ← show (∑' j : ℕ, (mixedD M u π j - mixedU M u p j)) = 0 by
+                rw [hDid.1.tsum_sub hUid.1, hmass_eq, sub_self],
+            ← (hDid.2.2.1.sub hUid.2.2.1).tsum_sub (hDid.1.sub hUid.1)]
+          exact tsum_congr fun j => by ring
+  have hjd : Summable (fun j : ℕ => (j : ℝ) * (mixedD M u π j - mixedU M u p j)) :=
+    ((hDid.2.2.1.sub hUid.2.2.1).sub (hDid.1.sub hUid.1)).congr fun j => by ring
+  rw [hR_sub, ← hjd.sum_add_tsum_nat_add 2]
+  rw [sum_range_succ, sum_range_one]
+  simp only [Nat.cast_zero, zero_mul, Nat.cast_one, one_mul, zero_add]
+  have hsD2 : Summable (fun m : ℕ => M.pmf m * ∑ j ∈ Ico 2 (m + 1), (j : ℝ) * (w u m j * π ^ (j + 1))) := by
+    refine Summable.of_nonneg_of_le (fun m => mul_nonneg (M.nonneg m) (sum_nonneg fun j hj => by
+      have hw := (w_pos hu hu1 hanti (Nat.le_of_lt_succ (mem_Ico.mp hj).2)).le
+      exact mul_nonneg (Nat.cast_nonneg j) (mul_nonneg hw (pow_nonneg hπ.1.le (j + 1)))))
+      (fun m => mul_le_mul_of_nonneg_left ?_ (M.nonneg m)) M.summable_succ
+    calc ∑ j ∈ Ico 2 (m + 1), (j : ℝ) * (w u m j * π ^ (j + 1))
+        ≤ ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * (w u m j * π ^ (j + 1)) :=
+          (sum_le_sum fun (j : ℕ) hj =>
+            mul_le_mul_of_nonneg_right (by linarith : (j : ℝ) ≤ (j : ℝ) + 1)
+              (mul_nonneg (w_pos hu hu1 hanti (Nat.le_of_lt_succ (mem_Ico.mp hj).2)).le (pow_nonneg hπ.1.le _))).trans
+          (sum_le_sum_of_subset_of_nonneg (fun (j : ℕ) hj => mem_range.mpr (mem_Ico.mp hj).2)
+            fun (j : ℕ) hj _ => mul_nonneg (by positivity)
+              (mul_nonneg (w_pos hu hu1 hanti (Nat.le_of_lt_succ (mem_range.mp hj))).le (pow_nonneg hπ.1.le _)))
+      _ ≤ (m : ℝ) + 1 := Ef_le hu hu1 hanti m hπ.1.le hπ.2.le
+  have hv_nn : ∀ k, 0 ≤ 1 - p + p * u k := fun k => add_nonneg (by linarith) (mul_nonneg hp0.le (hu k).le)
+  have hanti' : Antitone (fun k => 1 - p + p * u k) := fun a b hab =>
+    add_le_add le_rfl (mul_le_mul_of_nonneg_left (hanti hab) hp0.le)
+  have hv1 : 1 - p + p * u 0 ≤ 1 := by linarith [mul_le_of_le_one_right hp0.le hu1.le]
+  have hsU2 : Summable (fun m : ℕ => M.pmf m * ∑ j ∈ Ico 2 (m + 1), (j : ℝ) * vw u m (1 - p) j) := by
+    refine Summable.of_nonneg_of_le (fun m => mul_nonneg (M.nonneg m) (sum_nonneg fun j _ => by
+      rw [vw_eq, sub_sub_cancel]
+      exact mul_nonneg (Nat.cast_nonneg j) (mul_nonneg hp0.le (w_nonneg hv_nn hv1 hanti' m j))))
+      (fun m => mul_le_mul_of_nonneg_left ?_ (M.nonneg m)) M.summable_succ
+    calc ∑ j ∈ Ico 2 (m + 1), (j : ℝ) * vw u m (1 - p) j
+        ≤ ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * vw u m (1 - p) j :=
+          (sum_le_sum fun j _ => by
+            rw [vw_eq, sub_sub_cancel]
+            exact mul_le_mul_of_nonneg_right (by linarith : (j : ℝ) ≤ (j : ℝ) + 1)
+              (mul_nonneg hp0.le (w_nonneg hv_nn hv1 hanti' m j))).trans
+          (sum_le_sum_of_subset_of_nonneg (fun j hj => mem_range.mpr (mem_Ico.mp hj).2)
+            fun j _ _ => by
+              rw [vw_eq, sub_sub_cancel]
+              exact mul_nonneg (by positivity) (mul_nonneg hp0.le (w_nonneg hv_nn hv1 hanti' m j)))
+      _ ≤ (m : ℝ) + 1 := vw_moment_le hu hu1 hanti m (by linarith) (by linarith)
+  have hrowD := tsum_mixed_factor (M := M) (u := u)
+    (wt := fun j : ℕ => if 2 ≤ j then (j : ℝ) else 0) (c := fun j => π ^ (j + 1))
+    (x := u) (fun j => by split_ifs <;> positivity)
+    (fun j => pow_nonneg hπ.1.le _) (fun j => (hu j).le) hu hu1 hanti (by
+      refine Summable.of_nonneg_of_le (fun m => mul_nonneg (M.nonneg m) (sum_nonneg fun j _ => by
+        have hG := (G_pos j _ hanti 1 hu1).le
+        have huj := (hu j).le
+        have hπ0 := hπ.1.le
+        split_ifs <;> positivity))
+        (fun m => mul_le_mul_of_nonneg_left ?_ (M.nonneg m)) M.summable_succ
+      calc _ ≤ Ef u m π := sum_le_sum fun j _ => by
+            have hG := (G_pos j _ hanti 1 hu1).le
+            have huj := (hu j).le
+            have hπ0 := hπ.1.le
+            have hw_nn : 0 ≤ (m.choose j : ℝ) * u j ^ (m - j) * G u j 1 * π ^ (j + 1) := by positivity
+            have hw_eq : w u m j * π ^ (j + 1) = (m.choose j : ℝ) * u j ^ (m - j) * G u j 1 * π ^ (j + 1) := by rw [w]
+            split_ifs
+            · calc (j : ℝ) * ((m.choose j : ℝ) * G u j 1 * π ^ (j + 1) * u j ^ (m - j))
+                  = (j : ℝ) * ((m.choose j : ℝ) * u j ^ (m - j) * G u j 1 * π ^ (j + 1)) := by ring
+                _ ≤ ((j : ℝ) + 1) * ((m.choose j : ℝ) * u j ^ (m - j) * G u j 1 * π ^ (j + 1)) :=
+                    mul_le_mul_of_nonneg_right (by linarith) hw_nn
+                _ = ((j : ℝ) + 1) * (w u m j * π ^ (j + 1)) := by rw [hw_eq]
+            · simp only [zero_mul, hw_eq]
+              exact mul_nonneg (by positivity) hw_nn
+        _ ≤ (m : ℝ) + 1 := Ef_le hu hu1 hanti m hπ.1.le hπ.2.le)
+  have hrowU := tsum_mixed_factor (M := M) (u := u)
+    (wt := fun j : ℕ => if 2 ≤ j then (j : ℝ) else 0) (c := fun j => p ^ (j + 1))
+    (x := fun j => 1 - p + p * u j) (fun j => by split_ifs <;> positivity)
+    (fun j => pow_nonneg hp0.le _) hv_nn hu hu1 hanti (by
+      refine Summable.of_nonneg_of_le (fun m => mul_nonneg (M.nonneg m) (sum_nonneg fun j _ => by
+        have hG := (G_pos j _ hanti 1 hu1).le
+        have hx := hv_nn j
+        have hp0l := hp0.le
+        split_ifs <;> positivity))
+        (fun m => mul_le_mul_of_nonneg_left ?_ (M.nonneg m)) M.summable_succ
+      calc _ ≤ ∑ j ∈ range (m + 1), ((j : ℝ) + 1) * vw u m (1 - p) j := sum_le_sum fun j _ => by
+            have hG := (G_pos j _ hanti 1 hu1).le
+            have hx := hv_nn j
+            have hp0l := hp0.le
+            have hvw_nn : 0 ≤ (m.choose j : ℝ) * (1 - p + p * u j) ^ (m - j) * G u j 1 * p ^ (j + 1) := by positivity
+            have hvw_eq : vw u m (1 - p) j = (m.choose j : ℝ) * (1 - p + p * u j) ^ (m - j) * G u j 1 * p ^ (j + 1) := by
+              rw [vw, sub_sub_cancel]; ring
+            split_ifs
+            · calc (j : ℝ) * ((m.choose j : ℝ) * G u j 1 * p ^ (j + 1) * (1 - p + p * u j) ^ (m - j))
+                  = (j : ℝ) * ((m.choose j : ℝ) * (1 - p + p * u j) ^ (m - j) * G u j 1 * p ^ (j + 1)) := by ring
+                _ ≤ ((j : ℝ) + 1) * ((m.choose j : ℝ) * (1 - p + p * u j) ^ (m - j) * G u j 1 * p ^ (j + 1)) :=
+                    mul_le_mul_of_nonneg_right (by linarith) hvw_nn
+                _ = ((j : ℝ) + 1) * vw u m (1 - p) j := by rw [hvw_eq]
+            · simp only [zero_mul, hvw_eq]
+              exact mul_nonneg (by positivity) hvw_nn
+        _ ≤ (m : ℝ) + 1 := vw_moment_le hu hu1 hanti m (by linarith) (by linarith))
+  have hLHS : (∑' j : ℕ, ((j + 2 : ℕ) : ℝ) * (mixedD M u π (j + 2) - mixedU M u p (j + 2))) =
+      (∑' j : ℕ, (if 2 ≤ j then (j : ℝ) else 0) * mixedD M u π j) -
+      (∑' j : ℕ, (if 2 ≤ j then (j : ℝ) else 0) * mixedU M u p j) := by
+    have hs1 : Summable (fun j : ℕ => (if 2 ≤ j then (j : ℝ) else 0) * mixedD M u π j) := hrowD.1
+    have hs2 : Summable (fun j : ℕ => (if 2 ≤ j then (j : ℝ) else 0) * mixedU M u p j) := hrowU.1
+    rw [← hs1.tsum_sub hs2, ← (hs1.sub hs2).sum_add_tsum_nat_add 2]
+    rw [sum_range_succ, sum_range_one]
+    simp only [show ¬(2 ≤ 0) by decide, show ¬(2 ≤ 1) by decide, ite_false, zero_mul, sub_self, zero_add]
+    exact tsum_congr fun j => by
+      rw [show (if 2 ≤ j + 2 then ((j + 2 : ℕ) : ℝ) else 0) = ((j + 2 : ℕ) : ℝ) from if_pos (Nat.le_add_left 2 j)]
+      ring
+  have hD_swap : (∑' j : ℕ, (if 2 ≤ j then (j : ℝ) else 0) * mixedD M u π j) =
+      ∑' m : ℕ, M.pmf m * ∑ j ∈ Ico 2 (m + 1), (j : ℝ) * (w u m j * π ^ (j + 1)) := by
+    change (∑' j : ℕ, (if 2 ≤ j then (j : ℝ) else 0) * (G u j 1 * π ^ (j + 1) * pgfDeriv M j (u j))) = _
+    rw [← hrowD.2]
+    refine tsum_congr fun m => by
+      congr 1
+      rw [← sum_subset (fun j hj => mem_range.mpr (mem_Ico.mp hj).2)]
+      · refine sum_congr rfl fun j hj => by rw [if_pos (mem_Ico.mp hj).1, w]; ring
+      · intro j hj_r hj; rw [if_neg (fun h2 => hj (mem_Ico.mpr ⟨h2, mem_range.mp hj_r⟩))]; ring
+  have hU_swap : (∑' j : ℕ, (if 2 ≤ j then (j : ℝ) else 0) * mixedU M u p j) =
+      ∑' m : ℕ, M.pmf m * ∑ j ∈ Ico 2 (m + 1), (j : ℝ) * vw u m (1 - p) j := by
+    change (∑' j : ℕ, (if 2 ≤ j then (j : ℝ) else 0) * (G u j 1 * p ^ (j + 1) * pgfDeriv M j (1 - p + p * u j))) = _
+    rw [← hrowU.2]
+    refine tsum_congr fun m => by
+      congr 1
+      rw [← sum_subset (fun j hj => mem_range.mpr (mem_Ico.mp hj).2)]
+      · refine sum_congr rfl fun j hj => by rw [if_pos (mem_Ico.mp hj).1, vw, sub_sub_cancel]; ring
+      · intro j hj_r hj; rw [if_neg (fun h2 => hj (mem_Ico.mpr ⟨h2, mem_range.mp hj_r⟩))]; ring
+  have htail_swap : (∑' j : ℕ, ((j + 2 : ℕ) : ℝ) * (mixedD M u π (j + 2) - mixedU M u p (j + 2))) =
+      ∑' m : ℕ, M.pmf m * ∑ j ∈ Ico 2 (m + 1), (j : ℝ) * (w u m j * π ^ (j + 1) - vw u m (1 - p) j) := by
+    rw [hLHS, hD_swap, hU_swap, ← hsD2.tsum_sub hsU2]
+    refine tsum_congr fun m => by rw [← mul_sub, ← sum_sub_distrib]; congr 1; exact sum_congr rfl fun j _ => by ring
+  rw [htail_swap]; field_simp [hl.ne']
+
+/-- **Theorem (Universal small-`λ_L` dispersion dichotomy)**: for any `HousemateLaw` `M`
+with finite third moment, any `T : InfectiousPeriod` (no second moment required), and
+any `λ_G > 0` with `B = λ_G * E[T_I] > 1`, writing `πHat(λ_L)` for the unique critical
+escape probability and `h_C(λ_L)` for the unique critical vaccination coverage:
+- `Var(M) > E[M]` implies `h̃_D(λ_L) < h_C(λ_L)` for all sufficiently small `λ_L > 0`;
+- `Var(M) < E[M]` implies `h_C(λ_L) < h̃_D(λ_L)` for all sufficiently small `λ_L > 0`.
+
+This follows from the exact `λ_L^2` asymptotic
+`((mixedRDI πHat - mixedRU (1 - p(πHat))) / λ_L^2) → 2 * (E[T_I])^2 * B⁻¹ * (1 - B⁻¹) * (E[M] - Var(M))`
+established inside the proof. -/
+theorem small_lamL_dispersion_dichotomy (M : HousemateLaw)
+    (h3 : Summable (fun m : ℕ => (m : ℝ) ^ 3 * M.pmf m))
+    (T : InfectiousPeriod) {lamG : ℝ} (hg : 0 < lamG) (hB : 1 < lamG * mean T) :
+    (meanM M < varM M →
+      ∀ᶠ lamL in nhdsWithin 0 (Set.Ioi 0), MixedHerdLt M (laplace T) (mean T) lamL lamG) ∧
+    (varM M < meanM M →
+      ∀ᶠ lamL in nhdsWithin 0 (Set.Ioi 0), MixedHerdGt M (laplace T) (mean T) lamL lamG) := by
+  set B := lamG * mean T
+  have hBpos : 0 < B := by linarith
+  have hBinv0 : 0 < B⁻¹ := inv_pos.mpr hBpos
+  have hBinv1 : B⁻¹ < 1 := inv_lt_one_of_one_lt₀ hB
+  have h2 : Summable (fun m : ℕ => (m : ℝ) ^ 2 * M.pmf m) :=
+    Summable.of_nonneg_of_le (fun m => mul_nonneg (sq_nonneg _) (M.nonneg m)) (fun m => by
+      cases m with
+      | zero => simp
+      | succ m =>
+        have : (1 : ℝ) ≤ (m + 1 : ℕ) := by exact_mod_cast Nat.succ_pos m
+        exact mul_le_mul_of_nonneg_right (by nlinarith) (M.nonneg _)) h3
+  have hfact_s : Summable (fun m : ℕ => (m : ℝ) * ((m : ℝ) - 1) * M.pmf m) :=
+    (h2.sub M.summable_mean).congr fun m => by ring
+  -- Choose canonical roots `(hC lamL, κHat lamL, πHat lamL)` for `lamL > 0`
+  have hex : ∀ lamL : ℝ, 0 < lamL →
+      ∃ hC κHat πHat : ℝ,
+        (hC ∈ Set.Ioo (0 : ℝ) 1 ∧ mixedRU M (laplace T) (mean T) lamL lamG hC = 1 ∧
+          ∀ c ∈ Set.Ioo (0 : ℝ) 1, mixedRU M (laplace T) (mean T) lamL lamG c = 1 → c = hC) ∧
+        (κHat ∈ Set.Ioo (1 / mixedRstar M (laplace T) (mean T) lamL lamG) 1 ∧
+          πHat ∈ Set.Ioo (0 : ℝ) 1 ∧
+          πHat = Real.exp (-(κHat * lamG * mean T * (1 - mixedSurv M (laplace T) lamL πHat))) ∧
+          (∀ π ∈ Set.Ioo (0 : ℝ) 1,
+            π = Real.exp (-(κHat * lamG * mean T * (1 - mixedSurv M (laplace T) lamL π))) → π = πHat) ∧
+          mixedRDI M (laplace T) (mean T) lamL lamG πHat = 1 ∧
+          ∀ κ ∈ Set.Ioo (0 : ℝ) 1, ∀ π ∈ Set.Ioo (0 : ℝ) 1,
+            π = Real.exp (-(κ * lamG * mean T * (1 - mixedSurv M (laplace T) lamL π))) →
+            mixedRDI M (laplace T) (mean T) lamL lamG π = 1 → κ = κHat ∧ π = πHat) ∧
+        0 < mixedSurv M (laplace T) lamL πHat ∧
+        mixedSurv M (laplace T) lamL πHat < πHat ∧
+        1 - mixedSurv M (laplace T) lamL πHat ∈ Set.Ioo (0 : ℝ) 1 ∧
+        (mixedRU M (laplace T) (mean T) lamL lamG (1 - mixedSurv M (laplace T) lamL πHat) < 1 →
+          hC < 1 - mixedSurv M (laplace T) lamL πHat) ∧
+        (1 < mixedRU M (laplace T) (mean T) lamL lamG (1 - mixedSurv M (laplace T) lamL πHat) →
+          1 - mixedSurv M (laplace T) lamL πHat < hC) := by
+    intro lamL hl
+    have hu : ∀ j, 0 < U (laplace T) lamL j := fun j => laplace_pos T (by positivity)
+    have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hl
+    have hanti : Antitone (U (laplace T) lamL) := fun i j hij =>
+      laplace_anti T (by positivity) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hl.le)
+    exact mixed_exists_unique M (laplace_zero T) hu hu1 hanti hBpos (small_lamL_Rstar_gt M T hl hg hB)
+  classical
+  let πF : ℝ → ℝ := fun lamL => if h : 0 < lamL then (hex lamL h).choose_spec.choose_spec.choose else B⁻¹
+  let pF : ℝ → ℝ := fun lamL => mixedSurv M (laplace T) lamL (πF lamL)
+  let εF : ℝ → ℝ := fun lamL => 1 - laplace T lamL
+  have hπF_spec : ∀ lamL (h : 0 < lamL), πF lamL ∈ Set.Ioo (0 : ℝ) 1 ∧
+      mixedRDI M (laplace T) (mean T) lamL lamG (πF lamL) = 1 ∧
+      0 < pF lamL ∧ pF lamL < πF lamL := by
+    intro lamL h
+    simp only [πF, pF, dif_pos h]
+    have hs := (hex lamL h).choose_spec.choose_spec.choose_spec
+    exact ⟨hs.2.1.2.1, hs.2.1.2.2.2.2.1, hs.2.2.1, hs.2.2.2.1⟩
+  have hπ_lim : Tendsto πF (nhdsWithin 0 (Set.Ioi 0)) (nhds B⁻¹) := by
+    rw [Metric.tendsto_nhds]
+    intro δ hδ
+    filter_upwards [tendsto_piHat_zero M T hg hB δ hδ, self_mem_nhdsWithin] with lamL hbr hlam
+    have hs := hπF_spec lamL hlam
+    rw [Real.dist_eq]; exact hbr (πF lamL) hs.1 hs.2.1
+  have hε_lim : Tendsto (fun lamL => εF lamL / lamL) (nhdsWithin 0 (Set.Ioi 0)) (nhds (mean T)) := by
+    simpa [εF] using tendsto_one_sub_laplace_div T 1
+  have hε_zero : Tendsto εF (nhdsWithin 0 (Set.Ioi 0)) (nhds 0) := by
+    have h1 := hε_lim.mul (tendsto_nhdsWithin_of_tendsto_nhds tendsto_id)
+    rw [mul_zero] at h1
+    exact h1.congr' (by
+      filter_upwards [self_mem_nhdsWithin] with lamL hlam
+      have hlp : 0 < lamL := hlam
+      exact div_mul_cancel₀ _ hlp.ne')
+  have hε_le : ∀ lamL (h : 0 < lamL), εF lamL ≤ lamL * mean T := fun lamL h =>
+    one_sub_laplace_le_mul_mean T h.le
+  -- Bound `0 ≤ π - p ≤ E[M] * ε` (actually `∑ m * M.pmf m * π * ε`), and compute `(π - p) / lamL`
+  have hp_sub_lim : Tendsto (fun lamL => (πF lamL - pF lamL) / lamL)
+      (nhdsWithin 0 (Set.Ioi 0)) (nhds (B⁻¹ * (1 - B⁻¹) * meanM M * mean T)) := by
+    have hrow : ∀ lamL (h : 0 < lamL),
+        (πF lamL - pF lamL) / lamL =
+        ∑' m : ℕ, M.pmf m * ((πF lamL - Pf (U (laplace T) lamL) m (πF lamL)) / lamL) := by
+      intro lamL h
+      have hs := hπF_spec lamL h
+      have hu : ∀ j, 0 < U (laplace T) lamL j := fun j => laplace_pos T (by positivity)
+      have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T h
+      have hanti : Antitone (U (laplace T) lamL) := fun i j hij =>
+        laplace_anti T (by positivity) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) h.le)
+      have hPs : Summable (fun m : ℕ => M.pmf m * Pf (U (laplace T) lamL) m (πF lamL)) :=
+        Summable.of_nonneg_of_le (fun m => mul_nonneg (M.nonneg m) (Pf_nonneg hu hu1 hanti m hs.1.1.le))
+          (fun m => by
+            have := Pf_le_one hu hu1 hanti m hs.1.1.le hs.1.2.le; have := M.nonneg m; nlinarith) M.summable_pmf
+      have hsub : πF lamL - pF lamL = ∑' m : ℕ, M.pmf m * (πF lamL - Pf (U (laplace T) lamL) m (πF lamL)) := by
+        change πF lamL - ∑' m : ℕ, M.pmf m * (1 - infectedFrac (m + 1) (laplace T) lamL (πF lamL)) = _
+        have heq1 : (∑' m : ℕ, M.pmf m * (1 - infectedFrac (m + 1) (laplace T) lamL (πF lamL))) =
+            ∑' m : ℕ, M.pmf m * Pf (U (laplace T) lamL) m (πF lamL) :=
+          tsum_congr fun m => by rw [infectedFrac_eq _ _ _ m (laplace_zero T), sub_sub_cancel]; rfl
+        rw [heq1]
+        have hpi : πF lamL = ∑' m : ℕ, M.pmf m * πF lamL := by rw [tsum_mul_right, M.sum_one, one_mul]
+        calc πF lamL - ∑' m : ℕ, M.pmf m * Pf (U (laplace T) lamL) m (πF lamL)
+            = (∑' m : ℕ, M.pmf m * πF lamL) - ∑' m : ℕ, M.pmf m * Pf (U (laplace T) lamL) m (πF lamL) := by rw [← hpi]
+          _ = ∑' m : ℕ, (M.pmf m * πF lamL - M.pmf m * Pf (U (laplace T) lamL) m (πF lamL)) :=
+              ((M.summable_pmf.mul_right (πF lamL)).tsum_sub hPs).symm
+          _ = ∑' m : ℕ, M.pmf m * (πF lamL - Pf (U (laplace T) lamL) m (πF lamL)) :=
+              tsum_congr fun m => by ring
+      rw [hsub, ← tsum_div_const]; exact tsum_congr fun m => by ring
+    have hlim : Tendsto (fun lamL => ∑' m : ℕ, M.pmf m * ((πF lamL - Pf (U (laplace T) lamL) m (πF lamL)) / lamL))
+        (nhdsWithin 0 (Set.Ioi 0)) (nhds (∑' m : ℕ, M.pmf m * (B⁻¹ * (1 - B⁻¹) * (m : ℝ) * mean T))) := by
+      refine tendsto_tsum_of_dominated_convergence (M.summable_mean.mul_right (mean T)) ?_ ?_
+      · intro m
+        cases m with
+        | zero =>
+          have hez : (fun lamL : ℝ => M.pmf 0 * ((πF lamL - Pf (U (laplace T) lamL) 0 (πF lamL)) / lamL)) = fun _ => 0 := by
+            ext lamL; simp [Pf, w, G_zero]
+          rw [hez]; simp only [Nat.cast_zero, zero_mul, mul_zero]; exact tendsto_const_nhds
+        | succ m =>
+          have hclean : ∀ lamL (h : 0 < lamL),
+              (πF lamL - Pf (U (laplace T) lamL) (m + 1) (πF lamL)) / lamL =
+              ((m + 1 : ℕ) : ℝ) * (εF lamL / lamL) * (U (laplace T) lamL 1) ^ m * (πF lamL - πF lamL ^ 2) +
+              (∑ j ∈ Ico 2 (m + 2), w (U (laplace T) lamL) (m + 1) j * (πF lamL - πF lamL ^ (j + 1))) / lamL := by
+            intro lamL _
+            have hwsum := w_sum (U (laplace T) lamL) (m + 1)
+            have hsp : ∀ f : ℕ → ℝ, ∑ j ∈ range (m + 2), f j = f 0 + f 1 + ∑ j ∈ Ico 2 (m + 2), f j := by
+              intro f; rw [sum_range_succ', sum_range_succ']
+              have : ∑ k ∈ range m, f (k + 2) = ∑ j ∈ Ico 2 (m + 2), f j := by
+                rw [sum_Ico_eq_sum_range]; exact sum_congr (by simp) fun k _ => by congr 1; omega
+              rw [this]; ring
+            have h1sub : πF lamL - Pf (U (laplace T) lamL) (m + 1) (πF lamL) =
+                ∑ j ∈ range (m + 2), w (U (laplace T) lamL) (m + 1) j * (πF lamL - πF lamL ^ (j + 1)) := by
+              have hpi : πF lamL = ∑ j ∈ range (m + 2), w (U (laplace T) lamL) (m + 1) j * πF lamL := by
+                rw [← sum_mul, hwsum, one_mul]
+              calc πF lamL - Pf (U (laplace T) lamL) (m + 1) (πF lamL)
+                  = (∑ j ∈ range (m + 2), w (U (laplace T) lamL) (m + 1) j * πF lamL) -
+                    ∑ j ∈ range (m + 2), w (U (laplace T) lamL) (m + 1) j * πF lamL ^ (j + 1) := by
+                    rw [← hpi]; rfl
+                _ = ∑ j ∈ range (m + 2), w (U (laplace T) lamL) (m + 1) j * (πF lamL - πF lamL ^ (j + 1)) := by
+                    rw [← sum_sub_distrib]; exact sum_congr rfl fun j _ => by ring
+            rw [h1sub, hsp]
+            have hw1 : w (U (laplace T) lamL) (m + 1) 1 = ((m + 1 : ℕ) : ℝ) * εF lamL * (U (laplace T) lamL 1) ^ m := by
+              rw [w, G_one_eq]; simp [εF, U, Nat.choose_one_right]; ring
+            simp only [pow_one, sub_self, mul_zero, zero_add, hw1]
+            ring
+          have hu1_lim : Tendsto (fun lamL : ℝ => U (laplace T) lamL 1) (nhdsWithin 0 (Set.Ioi 0)) (nhds 1) := by
+            have := (tendsto_one_sub_laplace_div T 2).mul (tendsto_nhdsWithin_of_tendsto_nhds tendsto_id)
+            rw [mul_zero] at this
+            have h2 := (tendsto_const_nhds (x := (1 : ℝ))).sub (this.congr' (by
+              filter_upwards [self_mem_nhdsWithin] with lamL hlam
+              have hlp : 0 < lamL := hlam
+              exact div_mul_cancel₀ _ hlp.ne'))
+            simpa [U] using h2
+          have hterm1 : Tendsto (fun lamL => ((m + 1 : ℕ) : ℝ) * (εF lamL / lamL) *
+              (U (laplace T) lamL 1) ^ m * (πF lamL - πF lamL ^ 2))
+              (nhdsWithin 0 (Set.Ioi 0)) (nhds (B⁻¹ * (1 - B⁻¹) * ((m + 1 : ℕ) : ℝ) * mean T)) := by
+            have := (((hε_lim.const_mul ((m + 1 : ℕ) : ℝ)).mul (hu1_lim.pow m)).mul (hπ_lim.sub (hπ_lim.pow 2)))
+            refine this.trans_eq ?_; ring
+          have hterm2 : Tendsto (fun lamL => (∑ j ∈ Ico 2 (m + 2),
+              w (U (laplace T) lamL) (m + 1) j * (πF lamL - πF lamL ^ (j + 1))) / lamL)
+              (nhdsWithin 0 (Set.Ioi 0)) (nhds 0) := by
+            refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
+              (show Tendsto (fun lamL => (3 / 2 : ℝ) * ((m + 1 : ℕ) : ℝ) * (m : ℝ) * (mean T) ^ 2 * lamL)
+                (nhdsWithin 0 (Set.Ioi 0)) (nhds 0) by
+                have h := (tendsto_nhdsWithin_of_tendsto_nhds (f := id) (a := (0 : ℝ)) (s := Set.Ioi (0 : ℝ)) tendsto_id).const_mul
+                  ((3 / 2 : ℝ) * ((m + 1 : ℕ) : ℝ) * (m : ℝ) * (mean T) ^ 2)
+                rw [mul_zero] at h
+                exact h.congr fun x => by dsimp only [id_eq]) ?_ ?_
+            · filter_upwards [self_mem_nhdsWithin] with lamL hlam
+              have hlp : 0 < lamL := hlam
+              have hs := hπF_spec lamL hlp
+              have hu : ∀ j, 0 < U (laplace T) lamL j := fun j => laplace_pos T (mul_nonneg (Nat.cast_nonneg _) hlp.le)
+              have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hlp
+              have hanti : Antitone (U (laplace T) lamL) := fun i j hij =>
+                laplace_anti T (mul_nonneg (Nat.cast_nonneg _) hlp.le) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hlp.le)
+              refine div_nonneg (sum_nonneg fun j hj => mul_nonneg (w_pos hu hu1 hanti (Nat.le_of_lt_succ (mem_Ico.mp hj).2)).le ?_) hlp.le
+              have hp : πF lamL ^ (j + 1) ≤ πF lamL ^ 1 := pow_le_pow_of_le_one hs.1.1.le hs.1.2.le (Nat.succ_pos j)
+              rw [pow_one] at hp; linarith
+            · filter_upwards [self_mem_nhdsWithin] with lamL hlam
+              have hlp : 0 < lamL := hlam
+              have hs := hπF_spec lamL hlp
+              have hu : ∀ j, 0 < U (laplace T) lamL j := fun j => laplace_pos T (mul_nonneg (Nat.cast_nonneg _) hlp.le)
+              have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hlp
+              have hanti : Antitone (U (laplace T) lamL) := fun i j hij =>
+                laplace_anti T (mul_nonneg (Nat.cast_nonneg _) hlp.le) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hlp.le)
+              have hε1 : U (laplace T) lamL 0 - U (laplace T) lamL 1 ≤ εF lamL := by
+                have h2 := one_sub_laplace_mul_le T 2 hlp.le
+                have hu0e : U (laplace T) lamL 0 = laplace T lamL := by simp [U]
+                have hu1e : U (laplace T) lamL 1 = laplace T (2 * lamL) := by simp [U]
+                rw [hu0e, hu1e]; simp only [Nat.cast_ofNat] at h2; dsimp [εF]; linarith
+              have htl := tail_w_le hu hu1 hanti (show 1 - U (laplace T) lamL 0 ≤ εF lamL by
+                have hu0e : U (laplace T) lamL 0 = laplace T lamL := by simp [U]
+                rw [hu0e]) hε1 (m + 1)
+              have hsum_le : ∑ j ∈ Ico 2 (m + 2), w (U (laplace T) lamL) (m + 1) j * (πF lamL - πF lamL ^ (j + 1)) ≤
+                  ∑ j ∈ Ico 2 (m + 2), w (U (laplace T) lamL) (m + 1) j :=
+                sum_le_sum fun j hj => by
+                  have hw := (w_pos hu hu1 hanti (Nat.le_of_lt_succ (mem_Ico.mp hj).2)).le
+                  have h1 : πF lamL - πF lamL ^ (j + 1) ≤ 1 := by linarith [hs.1.2, pow_nonneg hs.1.1.le (j + 1)]
+                  exact mul_le_of_le_one_right hw h1
+              rw [div_le_iff₀ hlp]
+              have hεb := hε_le lamL hlp
+              have hεnn : 0 ≤ εF lamL := by dsimp [εF]; linarith [laplace_lt_one T hlp]
+              calc _ ≤ (3 / 2 : ℝ) * ((m + 1 : ℕ) : ℝ) * (((m + 1 : ℕ) : ℝ) - 1) * εF lamL ^ 2 := hsum_le.trans htl
+                _ = (3 / 2 : ℝ) * ((m + 1 : ℕ) : ℝ) * (m : ℝ) * εF lamL ^ 2 := by push_cast; ring
+                _ ≤ (3 / 2 : ℝ) * ((m + 1 : ℕ) : ℝ) * (m : ℝ) * (lamL * mean T) ^ 2 := by gcongr
+                _ = (3 / 2 : ℝ) * ((m + 1 : ℕ) : ℝ) * (m : ℝ) * mean T ^ 2 * lamL * lamL := by ring
+          have htot : Tendsto _ _ _ := hterm1.add hterm2
+          rw [add_zero] at htot
+          exact (htot.congr' (by filter_upwards [self_mem_nhdsWithin] with lamL hlam; exact (hclean lamL hlam).symm)).const_mul (M.pmf (m + 1))
+      · filter_upwards [self_mem_nhdsWithin] with lamL hlam m
+        have hlp : 0 < lamL := hlam
+        have hs := hπF_spec lamL hlp
+        have hu : ∀ j, 0 < U (laplace T) lamL j := fun j => laplace_pos T (mul_nonneg (Nat.cast_nonneg _) hlp.le)
+        have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hlp
+        have hanti : Antitone (U (laplace T) lamL) := fun i j hij =>
+          laplace_anti T (mul_nonneg (Nat.cast_nonneg _) hlp.le) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hlp.le)
+        have hnn : 0 ≤ πF lamL - Pf (U (laplace T) lamL) m (πF lamL) := by
+          have hpi : πF lamL = ∑ j ∈ range (m + 1), w (U (laplace T) lamL) m j * πF lamL := by
+            rw [← sum_mul, w_sum, one_mul]
+          calc (0 : ℝ) ≤ ∑ j ∈ range (m + 1), w (U (laplace T) lamL) m j * (πF lamL - πF lamL ^ (j + 1)) :=
+                sum_nonneg fun j hj => mul_nonneg (w_pos hu hu1 hanti (Nat.le_of_lt_succ (mem_range.mp hj))).le (by
+                  have hp : πF lamL ^ (j + 1) ≤ πF lamL ^ 1 := pow_le_pow_of_le_one hs.1.1.le hs.1.2.le (Nat.succ_pos j)
+                  rw [pow_one] at hp; linarith)
+            _ = (∑ j ∈ range (m + 1), w (U (laplace T) lamL) m j * πF lamL) -
+                ∑ j ∈ range (m + 1), w (U (laplace T) lamL) m j * πF lamL ^ (j + 1) := by
+                rw [← sum_sub_distrib]; exact sum_congr rfl fun j _ => by ring
+            _ = πF lamL - Pf (U (laplace T) lamL) m (πF lamL) := by rw [← hpi]; rfl
+        have hub : πF lamL - Pf (U (laplace T) lamL) m (πF lamL) ≤ (m : ℝ) * εF lamL := by
+          have hpi : πF lamL = ∑ j ∈ range (m + 1), w (U (laplace T) lamL) m j * πF lamL := by
+            rw [← sum_mul, w_sum, one_mul]
+          have hdiff : πF lamL - Pf (U (laplace T) lamL) m (πF lamL) =
+              ∑ j ∈ range (m + 1), w (U (laplace T) lamL) m j * (πF lamL - πF lamL ^ (j + 1)) := by
+            calc πF lamL - Pf (U (laplace T) lamL) m (πF lamL)
+                = (∑ j ∈ range (m + 1), w (U (laplace T) lamL) m j * πF lamL) -
+                  ∑ j ∈ range (m + 1), w (U (laplace T) lamL) m j * πF lamL ^ (j + 1) := by
+                  rw [← hpi]; rfl
+              _ = _ := by rw [← sum_sub_distrib]; exact sum_congr rfl fun j _ => by ring
+          rw [hdiff, sum_range_succ']
+          simp only [zero_add, pow_one, sub_self, mul_zero, add_zero]
+          calc ∑ k ∈ range m, w (U (laplace T) lamL) m (k + 1) * (πF lamL - πF lamL ^ (k + 1 + 1))
+              ≤ ∑ k ∈ range m, w (U (laplace T) lamL) m (k + 1) :=
+                sum_le_sum fun k hk => by
+                  have hw := (w_pos hu hu1 hanti (Nat.succ_le_of_lt (mem_range.mp hk))).le
+                  have h1 : πF lamL - πF lamL ^ (k + 1 + 1) ≤ 1 := by linarith [hs.1.2, pow_nonneg hs.1.1.le (k + 1 + 1)]
+                  exact mul_le_of_le_one_right hw h1
+            _ = 1 - (U (laplace T) lamL 0) ^ m := by
+                have hs' := w_sum (U (laplace T) lamL) m
+                rw [sum_range_succ'] at hs'
+                have hw0 : w (U (laplace T) lamL) m 0 = (U (laplace T) lamL 0) ^ m := by simp [w, G_zero]
+                rw [hw0] at hs'; linarith
+            _ ≤ (m : ℝ) * εF lamL := by
+                have h := one_add_mul_le_pow (show (-2 : ℝ) ≤ -εF lamL by dsimp [εF]; linarith [laplace_pos T hlp.le]) m
+                have e : 1 + -εF lamL = U (laplace T) lamL 0 := by dsimp [εF, U]; ring
+                rw [e] at h
+                linarith
+        rw [Real.norm_of_nonneg (mul_nonneg (M.nonneg m) (div_nonneg hnn hlam.le))]
+        have h1 : (πF lamL - Pf (U (laplace T) lamL) m (πF lamL)) / lamL ≤ (m : ℝ) * mean T := by
+          rw [div_le_iff₀ hlam]
+          calc _ ≤ (m : ℝ) * εF lamL := hub
+            _ ≤ (m : ℝ) * (lamL * mean T) := mul_le_mul_of_nonneg_left (hε_le lamL hlam) (Nat.cast_nonneg m)
+            _ = (m : ℝ) * mean T * lamL := by ring
+        calc M.pmf m * ((πF lamL - Pf (U (laplace T) lamL) m (πF lamL)) / lamL)
+            ≤ M.pmf m * ((m : ℝ) * mean T) := mul_le_mul_of_nonneg_left h1 (M.nonneg m)
+          _ = (m : ℝ) * M.pmf m * mean T := by ring
+    have heq_lim : (∑' m : ℕ, M.pmf m * (B⁻¹ * (1 - B⁻¹) * (m : ℝ) * mean T)) =
+        B⁻¹ * (1 - B⁻¹) * meanM M * mean T := by
+      unfold meanM
+      have : (fun m : ℕ => M.pmf m * (B⁻¹ * (1 - B⁻¹) * (m : ℝ) * mean T)) =
+          fun m : ℕ => (B⁻¹ * (1 - B⁻¹) * mean T) * ((m : ℝ) * M.pmf m) := by ext m; ring
+      rw [this, tsum_mul_left]; ring
+    rw [heq_lim] at hlim
+    exact hlim.congr' (by filter_upwards [self_mem_nhdsWithin] with lamL hlam; exact (hrow lamL hlam).symm)
+  have hp_lim : Tendsto pF (nhdsWithin 0 (Set.Ioi 0)) (nhds B⁻¹) := by
+    have h1 := hp_sub_lim.mul (tendsto_nhdsWithin_of_tendsto_nhds tendsto_id)
+    rw [mul_zero] at h1
+    have h2 := hπ_lim.sub (h1.congr' (by
+      filter_upwards [self_mem_nhdsWithin] with lamL hlam
+      have hlp : 0 < lamL := hlam
+      exact div_mul_cancel₀ _ hlp.ne'))
+    simpa [sub_zero] using h2
+  -- Limit of `(mixedD 1 - mixedU 1) / lamL^2`
+  have hD1U1_lim : Tendsto (fun lamL =>
+      (mixedD M (U (laplace T) lamL) (πF lamL) 1 - mixedU M (U (laplace T) lamL) (pF lamL) 1) / lamL ^ 2)
+      (nhdsWithin 0 (Set.Ioi 0)) (nhds (2 * (mean T) ^ 2 * B⁻¹ ^ 2 * (1 - B⁻¹) * (meanM M - varM M))) := by
+    have hfact_eq : ∀ lamL (h : 0 < lamL),
+        (mixedD M (U (laplace T) lamL) (πF lamL) 1 - mixedU M (U (laplace T) lamL) (pF lamL) 1) / lamL ^ 2 =
+        (εF lamL / lamL) *
+          (((πF lamL + pF lamL) * ((πF lamL - pF lamL) / lamL)) * pgfDeriv M 1 (U (laplace T) lamL 1) -
+            pF lamL ^ 2 * ((pgfDeriv M 1 (1 - pF lamL + pF lamL * U (laplace T) lamL 1) -
+              pgfDeriv M 1 (U (laplace T) lamL 1)) / lamL)) := by
+      intro lamL h
+      simp only [mixedD, mixedU, G_one_eq, show (1 : ℕ) + 1 = 2 by norm_num]
+      have he : εF lamL = 1 - laplace T lamL := rfl
+      have : U (laplace T) lamL 0 = laplace T lamL := by simp [U]
+      rw [this, ← he]
+      field_simp [h.ne']; ring
+    have hf1_lim : Tendsto (fun lamL => pgfDeriv M 1 (U (laplace T) lamL 1))
+        (nhdsWithin 0 (Set.Ioi 0)) (nhds (meanM M)) := by
+      have hbound : Summable (fun j : ℕ => M.pmf (j + 1) * ((j + 1).choose 1 : ℝ)) :=
+        ((summable_nat_add_iff 1).mpr M.summable_mean).congr fun j => by simp [mul_comm]
+      have hdom : Tendsto (fun lamL => ∑' j : ℕ, M.pmf (j + 1) * ((j + 1).choose 1 : ℝ) * (U (laplace T) lamL 1) ^ j)
+          (nhdsWithin 0 (Set.Ioi 0)) (nhds (∑' j : ℕ, M.pmf (j + 1) * ((j + 1).choose 1 : ℝ))) := by
+        refine tendsto_tsum_of_dominated_convergence hbound ?_ ?_
+        · intro j
+          have hu1_lim : Tendsto (fun lamL : ℝ => U (laplace T) lamL 1) (nhdsWithin 0 (Set.Ioi 0)) (nhds 1) := by
+            have := (tendsto_one_sub_laplace_div T 2).mul (tendsto_nhdsWithin_of_tendsto_nhds tendsto_id)
+            rw [mul_zero] at this
+            have h2 := (tendsto_const_nhds (x := (1 : ℝ))).sub (this.congr' (by
+              filter_upwards [self_mem_nhdsWithin] with lamL hlam
+              have hlp : 0 < lamL := hlam
+              exact div_mul_cancel₀ _ hlp.ne'))
+            rw [sub_zero] at h2
+            exact h2.congr fun lamL => by simp [U]
+          simpa using (hu1_lim.pow j).const_mul (M.pmf (j + 1) * ((j + 1).choose 1 : ℝ))
+        · filter_upwards [self_mem_nhdsWithin] with lamL hlam j
+          have hlp : 0 < lamL := hlam
+          have hu : 0 ≤ U (laplace T) lamL 1 := (laplace_pos T (mul_nonneg (by norm_num) hlp.le)).le
+          have hu1 : U (laplace T) lamL 1 ≤ 1 := (laplace_lt_one T (by positivity)).le
+          rw [Real.norm_of_nonneg (by have := M.nonneg (j + 1); positivity)]
+          have hpow : (U (laplace T) lamL 1) ^ j ≤ 1 := pow_le_one₀ hu hu1
+          have hnn : 0 ≤ M.pmf (j + 1) * ((j + 1).choose 1 : ℝ) := by have := M.nonneg (j + 1); positivity
+          nlinarith
+      have hval : (∑' j : ℕ, M.pmf (j + 1) * ((j + 1).choose 1 : ℝ)) = meanM M := by
+        unfold meanM
+        rw [← M.summable_mean.sum_add_tsum_nat_add 1]
+        simp only [range_one, sum_singleton, Nat.cast_zero, zero_mul, zero_add]
+        exact tsum_congr fun j => by simp [Nat.choose_one_right, mul_comm]
+      rw [hval] at hdom; exact hdom
+    have hf1_diff_lim : Tendsto (fun lamL =>
+        (pgfDeriv M 1 (1 - pF lamL + pF lamL * U (laplace T) lamL 1) -
+          pgfDeriv M 1 (U (laplace T) lamL 1)) / lamL)
+        (nhdsWithin 0 (Set.Ioi 0)) (nhds (2 * (1 - B⁻¹) * factM2 M * mean T)) := by
+      have hu1_lim : Tendsto (fun lamL : ℝ => U (laplace T) lamL 1) (nhdsWithin 0 (Set.Ioi 0)) (nhds 1) := by
+        have := (tendsto_one_sub_laplace_div T 2).mul (tendsto_nhdsWithin_of_tendsto_nhds tendsto_id)
+        rw [mul_zero] at this
+        have h2 := (tendsto_const_nhds (x := (1 : ℝ))).sub (this.congr' (by
+          filter_upwards [self_mem_nhdsWithin] with lamL hlam
+          have hlp : 0 < lamL := hlam
+          exact div_mul_cancel₀ _ hlp.ne'))
+        rw [sub_zero] at h2
+        exact h2.congr fun lamL => by simp [U]
+      have hv1_lim : Tendsto (fun lamL : ℝ => 1 - pF lamL + pF lamL * U (laplace T) lamL 1)
+          (nhdsWithin 0 (Set.Ioi 0)) (nhds 1) := by
+        have := ((tendsto_const_nhds (x := (1 : ℝ))).sub hp_lim).add (hp_lim.mul hu1_lim)
+        refine this.trans_eq ?_; ring
+      have hΔ_lim : Tendsto (fun lamL => ((1 - pF lamL + pF lamL * U (laplace T) lamL 1) - U (laplace T) lamL 1) / lamL)
+          (nhdsWithin 0 (Set.Ioi 0)) (nhds (2 * (1 - B⁻¹) * mean T)) := by
+        have he : ∀ lamL, ((1 - pF lamL + pF lamL * U (laplace T) lamL 1) - U (laplace T) lamL 1) / lamL =
+            (1 - pF lamL) * ((1 - laplace T (2 * lamL)) / lamL) := fun lamL => by
+          simp [U]; ring
+        simp_rw [he]
+        have := ((tendsto_const_nhds (x := (1 : ℝ))).sub hp_lim).mul (tendsto_one_sub_laplace_div T 2)
+        refine this.trans_eq ?_; push_cast; ring
+      have hpgfs : ∀ x ∈ Set.Icc (0 : ℝ) 1,
+          Summable (fun j : ℕ => M.pmf (j + 1) * ((j + 1).choose 1 : ℝ) * x ^ j) := fun x hx =>
+        Summable.of_nonneg_of_le (fun j => by have := M.nonneg (j + 1); have := hx.1; positivity)
+          (fun j => by
+            have hpow : x ^ j ≤ 1 := pow_le_one₀ hx.1 hx.2
+            have hnn : 0 ≤ M.pmf (j + 1) * ((j + 1).choose 1 : ℝ) := by have := M.nonneg (j + 1); positivity
+            exact mul_le_of_le_one_right hnn hpow) ((summable_nat_add_iff 1).mpr M.summable_mean |>.congr fun j => by simp [mul_comm])
+      have hrow : ∀ lamL (h : 0 < lamL),
+          (pgfDeriv M 1 (1 - pF lamL + pF lamL * U (laplace T) lamL 1) -
+            pgfDeriv M 1 (U (laplace T) lamL 1)) / lamL =
+          ∑' j : ℕ, M.pmf (j + 1) * ((j + 1).choose 1 : ℝ) *
+            (((1 - pF lamL + pF lamL * U (laplace T) lamL 1) ^ j - (U (laplace T) lamL 1) ^ j) / lamL) := by
+        intro lamL h
+        have hs := hπF_spec lamL h
+        have hu0 : 0 ≤ U (laplace T) lamL 1 := (laplace_pos T (mul_nonneg (by norm_num) h.le)).le
+        have hu1 : U (laplace T) lamL 1 ≤ 1 := (laplace_lt_one T (mul_pos (by norm_num) h)).le
+        have hv0 : 0 ≤ 1 - pF lamL + pF lamL * U (laplace T) lamL 1 := by
+          have := hs.1.2; nlinarith [hs.2.2.1, hs.2.2.2]
+        have hv1 : 1 - pF lamL + pF lamL * U (laplace T) lamL 1 ≤ 1 := by
+          nlinarith [hs.2.2.1]
+        unfold pgfDeriv
+        rw [← (hpgfs _ ⟨hv0, hv1⟩).tsum_sub (hpgfs _ ⟨hu0, hu1⟩), ← tsum_div_const]
+        exact tsum_congr fun j => by ring
+      have hbound_f : Summable (fun j : ℕ => M.pmf (j + 1) * ((j + 1).choose 1 : ℝ) * ((j : ℝ) * (2 * mean T))) :=
+        (((summable_nat_add_iff 1).mpr hfact_s).mul_right (2 * mean T)).congr fun j => by
+          rw [Nat.choose_one_right]; push_cast; ring
+      have hlim : Tendsto (fun lamL => ∑' j : ℕ, M.pmf (j + 1) * ((j + 1).choose 1 : ℝ) *
+            (((1 - pF lamL + pF lamL * U (laplace T) lamL 1) ^ j - (U (laplace T) lamL 1) ^ j) / lamL))
+          (nhdsWithin 0 (Set.Ioi 0))
+          (nhds (∑' j : ℕ, M.pmf (j + 1) * ((j + 1).choose 1 : ℝ) * ((j : ℝ) * (2 * (1 - B⁻¹) * mean T)))) := by
+        refine tendsto_tsum_of_dominated_convergence hbound_f ?_ ?_
+        · intro j
+          have hgeom : ∀ a b : ℝ, a ^ j - b ^ j = (a - b) * ∑ i ∈ range j, a ^ i * b ^ (j - 1 - i) := by
+            intro a b
+            have := geom_sum₂_mul a b j
+            linarith
+          have hlim_j := hΔ_lim.mul (tendsto_finsetSum (range j) fun i _ =>
+            (hv1_lim.pow i).mul (hu1_lim.pow (j - 1 - i)))
+          have hval_j : (2 * (1 - B⁻¹) * mean T) * ∑ _i ∈ range j, (1 : ℝ) ^ _i * (1 : ℝ) ^ (j - 1 - _i) =
+              (j : ℝ) * (2 * (1 - B⁻¹) * mean T) := by simp [mul_comm]
+          rw [hval_j] at hlim_j
+          exact (hlim_j.congr fun lamL => by
+            rw [hgeom (1 - pF lamL + pF lamL * U (laplace T) lamL 1) (U (laplace T) lamL 1)]; ring).const_mul _
+        · filter_upwards [self_mem_nhdsWithin] with lamL hlam j
+          have hlp : 0 < lamL := hlam
+          have hs := hπF_spec lamL hlp
+          have hu0 : 0 ≤ U (laplace T) lamL 1 := (laplace_pos T (mul_nonneg (by norm_num) hlp.le)).le
+          have hu1 : U (laplace T) lamL 1 ≤ 1 := (laplace_lt_one T (mul_pos (by norm_num) hlp)).le
+          have hv_ge : U (laplace T) lamL 1 ≤ 1 - pF lamL + pF lamL * U (laplace T) lamL 1 := by
+            have := hs.1.2; nlinarith [hs.2.2.2]
+          have hv_le : 1 - pF lamL + pF lamL * U (laplace T) lamL 1 ≤ 1 := by
+            nlinarith [hs.2.2.1]
+          have hnn : 0 ≤ (1 - pF lamL + pF lamL * U (laplace T) lamL 1) ^ j - (U (laplace T) lamL 1) ^ j :=
+            sub_nonneg.mpr (pow_le_pow_left₀ hu0 hv_ge j)
+          rw [Real.norm_of_nonneg (mul_nonneg (by have := M.nonneg (j + 1); positivity) (div_nonneg hnn hlp.le))]
+          have hdiff := pow_sub_pow_le_mul_sub j hu0 hv_ge hv_le
+          have hgap : (1 - pF lamL + pF lamL * U (laplace T) lamL 1) - U (laplace T) lamL 1 ≤ 2 * lamL * mean T := by
+            have hu1e : U (laplace T) lamL 1 = laplace T (2 * lamL) := by simp [U]
+            have he : (1 - pF lamL + pF lamL * U (laplace T) lamL 1) - U (laplace T) lamL 1 =
+                (1 - pF lamL) * (1 - laplace T (2 * lamL)) := by rw [hu1e]; ring
+            rw [he]
+            have h1 := one_sub_laplace_le_mul_mean T (show (0 : ℝ) ≤ 2 * lamL by linarith)
+            have h2 : 1 - pF lamL ≤ 1 := by linarith [hs.2.2.1]
+            have h3 : 0 ≤ 1 - laplace T (2 * lamL) := by linarith [laplace_lt_one T (show (0 : ℝ) < 2 * lamL by linarith)]
+            calc (1 - pF lamL) * (1 - laplace T (2 * lamL))
+                ≤ 1 * (1 - laplace T (2 * lamL)) := mul_le_mul_of_nonneg_right h2 h3
+              _ = 1 - laplace T (2 * lamL) := one_mul _
+              _ ≤ 2 * lamL * mean T := h1
+          have hquot : ((1 - pF lamL + pF lamL * U (laplace T) lamL 1) ^ j - (U (laplace T) lamL 1) ^ j) / lamL ≤
+              (j : ℝ) * (2 * mean T) := by
+            rw [div_le_iff₀ hlp]
+            calc _ ≤ (j : ℝ) * ((1 - pF lamL + pF lamL * U (laplace T) lamL 1) - U (laplace T) lamL 1) := hdiff
+              _ ≤ (j : ℝ) * (2 * lamL * mean T) := mul_le_mul_of_nonneg_left hgap (Nat.cast_nonneg j)
+              _ = (j : ℝ) * (2 * mean T) * lamL := by ring
+          have hcoeff : 0 ≤ M.pmf (j + 1) * ((j + 1).choose 1 : ℝ) := by have := M.nonneg (j + 1); positivity
+          exact mul_le_mul_of_nonneg_left hquot hcoeff
+      have hval : (∑' j : ℕ, M.pmf (j + 1) * ((j + 1).choose 1 : ℝ) * ((j : ℝ) * (2 * (1 - B⁻¹) * mean T))) =
+          2 * (1 - B⁻¹) * factM2 M * mean T := by
+        unfold factM2
+        rw [← hfact_s.sum_add_tsum_nat_add 1]
+        simp only [range_one, sum_singleton, Nat.cast_zero, zero_mul, zero_add]
+        rw [show (2 * (1 - B⁻¹) * (∑' j : ℕ, ((j + 1 : ℕ) : ℝ) * (((j + 1 : ℕ) : ℝ) - 1) * M.pmf (j + 1)) * mean T) =
+          (2 * (1 - B⁻¹) * mean T) * ∑' j : ℕ, ((j + 1 : ℕ) : ℝ) * (((j + 1 : ℕ) : ℝ) - 1) * M.pmf (j + 1) by ring,
+          ← tsum_mul_left]
+        exact tsum_congr fun j => by simp [Nat.choose_one_right]; ring
+      rw [hval] at hlim
+      exact hlim.congr' (by filter_upwards [self_mem_nhdsWithin] with lamL hlam; exact (hrow lamL hlam).symm)
+    have hcomb := hε_lim.mul ((((hπ_lim.add hp_lim).mul hp_sub_lim).mul hf1_lim).sub ((hp_lim.pow 2).mul hf1_diff_lim))
+    have hval : mean T * ((B⁻¹ + B⁻¹) * (B⁻¹ * (1 - B⁻¹) * meanM M * mean T) * meanM M -
+        B⁻¹ ^ 2 * (2 * (1 - B⁻¹) * factM2 M * mean T)) =
+        2 * mean T ^ 2 * B⁻¹ ^ 2 * (1 - B⁻¹) * (meanM M - varM M) := by
+      rw [meanM_sub_varM M h2]; ring
+    rw [hval] at hcomb
+    exact hcomb.congr' (by filter_upwards [self_mem_nhdsWithin] with lamL hlam; exact (hfact_eq lamL hlam).symm)
+  -- Limit of the tail `∑' m, M.pmf m * ∑ j ∈ Ico 2 (m + 1), j * (w * π^(j+1) - vw) / lamL^2 → 0`
+  have htail_lim : Tendsto (fun lamL =>
+      (∑' m : ℕ, M.pmf m * ∑ j ∈ Ico 2 (m + 1),
+        (j : ℝ) * (w (U (laplace T) lamL) m j * (πF lamL) ^ (j + 1) -
+          vw (U (laplace T) lamL) m (1 - pF lamL) j)) / lamL ^ 2)
+      (nhdsWithin 0 (Set.Ioi 0)) (nhds 0) := by
+    have hsum_div : ∀ lamL (h : 0 < lamL),
+        (∑' m : ℕ, M.pmf m * ∑ j ∈ Ico 2 (m + 1),
+          (j : ℝ) * (w (U (laplace T) lamL) m j * (πF lamL) ^ (j + 1) -
+            vw (U (laplace T) lamL) m (1 - pF lamL) j)) / lamL ^ 2 =
+        ∑' m : ℕ, M.pmf m * ((∑ j ∈ Ico 2 (m + 1),
+          (j : ℝ) * (w (U (laplace T) lamL) m j * (πF lamL) ^ (j + 1) -
+            vw (U (laplace T) lamL) m (1 - pF lamL) j)) / lamL ^ 2) := by
+      intro lamL _
+      rw [← tsum_div_const]; exact tsum_congr fun m => by ring
+    have hdom : Tendsto (fun lamL => ∑' m : ℕ, M.pmf m * ((∑ j ∈ Ico 2 (m + 1),
+          (j : ℝ) * (w (U (laplace T) lamL) m j * (πF lamL) ^ (j + 1) -
+            vw (U (laplace T) lamL) m (1 - pF lamL) j)) / lamL ^ 2))
+        (nhdsWithin 0 (Set.Ioi 0)) (nhds (∑' _m : ℕ, (0 : ℝ))) := by
+      refine tendsto_tsum_of_dominated_convergence (h3.mul_right (3 * mean T ^ 2)) ?_ ?_
+      · intro m
+        have hfin : Tendsto (fun lamL => (∑ j ∈ Ico 2 (m + 1),
+            (j : ℝ) * (w (U (laplace T) lamL) m j * (πF lamL) ^ (j + 1) -
+              vw (U (laplace T) lamL) m (1 - pF lamL) j)) / lamL ^ 2)
+            (nhdsWithin 0 (Set.Ioi 0)) (nhds 0) := by
+          rw [show (0 : ℝ) = ∑ _j ∈ Ico 2 (m + 1), (0 : ℝ) by simp]
+          have hrew : ∀ lamL, (∑ j ∈ Ico 2 (m + 1),
+              (j : ℝ) * (w (U (laplace T) lamL) m j * (πF lamL) ^ (j + 1) -
+                vw (U (laplace T) lamL) m (1 - pF lamL) j)) / lamL ^ 2 =
+              ∑ j ∈ Ico 2 (m + 1), (j : ℝ) * ((m.choose j : ℝ) * (G (U (laplace T) lamL) j 1 / lamL ^ 2) *
+                ((U (laplace T) lamL j) ^ (m - j) * (πF lamL) ^ (j + 1) -
+                  (1 - pF lamL + pF lamL * U (laplace T) lamL j) ^ (m - j) * (pF lamL) ^ (j + 1))) := by
+            intro lamL; rw [sum_div]; refine sum_congr rfl fun j _ => ?_
+            simp only [w, vw, sub_sub_cancel]; ring
+          simp_rw [hrew]
+          refine tendsto_finsetSum _ fun j hj => ?_
+          have hj2 : 2 ≤ j := (mem_Ico.mp hj).1
+          have huj : Tendsto (fun lamL : ℝ => U (laplace T) lamL j) (nhdsWithin 0 (Set.Ioi 0)) (nhds 1) := by
+            have := (tendsto_one_sub_laplace_div T (j + 1)).mul (tendsto_nhdsWithin_of_tendsto_nhds tendsto_id)
+            rw [mul_zero] at this
+            have h2 := (tendsto_const_nhds (x := (1 : ℝ))).sub (this.congr' (by
+              filter_upwards [self_mem_nhdsWithin] with lamL hlam
+              have hlp : 0 < lamL := hlam
+              exact div_mul_cancel₀ _ hlp.ne'))
+            rw [sub_zero] at h2
+            exact h2.congr fun lamL => by simp [U]
+          have hvj : Tendsto (fun lamL : ℝ => 1 - pF lamL + pF lamL * U (laplace T) lamL j)
+              (nhdsWithin 0 (Set.Ioi 0)) (nhds 1) := by
+            have := ((tendsto_const_nhds (x := (1 : ℝ))).sub hp_lim).add (hp_lim.mul huj); exact this.trans_eq (by ring)
+          have hbr_zero : Tendsto (fun lamL =>
+              (U (laplace T) lamL j) ^ (m - j) * (πF lamL) ^ (j + 1) -
+              (1 - pF lamL + pF lamL * U (laplace T) lamL j) ^ (m - j) * (pF lamL) ^ (j + 1))
+              (nhdsWithin 0 (Set.Ioi 0)) (nhds 0) := by
+            have := ((huj.pow (m - j)).mul (hπ_lim.pow (j + 1))).sub ((hvj.pow (m - j)).mul (hp_lim.pow (j + 1)))
+            exact this.trans_eq (by ring)
+          have hG_bdd : ∀ᶠ lamL in nhdsWithin 0 (Set.Ioi 0),
+              0 ≤ G (U (laplace T) lamL) j 1 / lamL ^ 2 ∧
+              G (U (laplace T) lamL) j 1 / lamL ^ 2 ≤
+                (j.factorial : ℝ) * ((j : ℝ) * mean T) ^ j * (1 : ℝ) := by
+            filter_upwards [self_mem_nhdsWithin, Ioo_mem_nhdsGT one_pos] with lamL hlam hlt1
+            have hlp : 0 < lamL := hlam
+            have hanti : Antitone (U (laplace T) lamL) := fun a b hab =>
+              laplace_anti T (mul_nonneg (Nat.cast_nonneg _) hlp.le) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hab 1) hlp.le)
+            have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hlp
+            have hle1 : ∀ k, U (laplace T) lamL k ≤ 1 := fun k => (laplace_lt_one T (mul_pos (by exact_mod_cast Nat.succ_pos k) hlp)).le
+            refine ⟨div_nonneg (G_pos j _ hanti 1 hu1).le (sq_nonneg _), ?_⟩
+            rw [div_le_iff₀ (sq_pos_of_pos hlp)]
+            calc G (U (laplace T) lamL) j 1
+                ≤ (j.factorial : ℝ) * ∏ k ∈ range j, (1 - U (laplace T) lamL k) :=
+                  G_le_factorial_prod j _ hanti hle1
+              _ ≤ (j.factorial : ℝ) * ∏ _k ∈ range j, ((j : ℝ) * lamL * mean T) := by
+                  refine mul_le_mul_of_nonneg_left (prod_le_prod (fun k _ => by linarith [hle1 k]) fun k hk => ?_) (by positivity)
+                  calc 1 - U (laplace T) lamL k
+                      ≤ (((k + 1 : ℕ) : ℝ) * lamL) * mean T := one_sub_laplace_le_mul_mean T (mul_nonneg (Nat.cast_nonneg _) hlp.le)
+                    _ ≤ (j : ℝ) * lamL * mean T := by
+                        have hkj : ((k + 1 : ℕ) : ℝ) ≤ j := by exact_mod_cast (by have := mem_range.mp hk; omega : k + 1 ≤ j)
+                        exact mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hkj hlp.le) T.mean_pos.le
+              _ = (j.factorial : ℝ) * ((j : ℝ) * mean T) ^ j * lamL ^ j := by
+                  rw [prod_const, card_range, mul_pow, mul_pow]; ring
+              _ ≤ (j.factorial : ℝ) * ((j : ℝ) * mean T) ^ j * 1 * lamL ^ 2 := by
+                  have hpw : lamL ^ j ≤ lamL ^ 2 := pow_le_pow_of_le_one hlp.le hlt1.2.le hj2
+                  have hc : 0 ≤ (j.factorial : ℝ) * ((j : ℝ) * mean T) ^ j :=
+                    mul_nonneg (Nat.cast_nonneg _) (pow_nonneg (mul_nonneg (Nat.cast_nonneg _) T.mean_pos.le) _)
+                  calc _ ≤ (j.factorial : ℝ) * ((j : ℝ) * mean T) ^ j * lamL ^ 2 := mul_le_mul_of_nonneg_left hpw hc
+                    _ = _ := by ring
+          have hG_prod : Tendsto (fun lamL => (G (U (laplace T) lamL) j 1 / lamL ^ 2) *
+              ((U (laplace T) lamL j) ^ (m - j) * (πF lamL) ^ (j + 1) -
+                (1 - pF lamL + pF lamL * U (laplace T) lamL j) ^ (m - j) * (pF lamL) ^ (j + 1)))
+              (nhdsWithin 0 (Set.Ioi 0)) (nhds 0) := by
+            rw [tendsto_zero_iff_norm_tendsto_zero]
+            refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
+              (show Tendsto (fun lamL => ((j.factorial : ℝ) * ((j : ℝ) * mean T) ^ j) *
+                  ‖(U (laplace T) lamL j) ^ (m - j) * (πF lamL) ^ (j + 1) -
+                    (1 - pF lamL + pF lamL * U (laplace T) lamL j) ^ (m - j) * (pF lamL) ^ (j + 1)‖)
+                (nhdsWithin 0 (Set.Ioi 0)) (nhds 0) by
+                simpa using (tendsto_zero_iff_norm_tendsto_zero.mp hbr_zero).const_mul _)
+              (Eventually.of_forall fun _ => norm_nonneg _) ?_
+            filter_upwards [hG_bdd] with lamL hGb
+            rw [norm_mul, Real.norm_of_nonneg hGb.1]
+            exact mul_le_mul_of_nonneg_right (by linarith [hGb.2]) (norm_nonneg _)
+          simpa [mul_assoc] using (hG_prod.const_mul (m.choose j : ℝ)).const_mul (j : ℝ)
+        simpa using hfin.const_mul (M.pmf m)
+      · filter_upwards [self_mem_nhdsWithin] with lamL hlam m
+        have hlp : 0 < lamL := hlam
+        have hs := hπF_spec lamL hlp
+        have hu : ∀ j, 0 < U (laplace T) lamL j := fun j => laplace_pos T (mul_nonneg (Nat.cast_nonneg _) hlp.le)
+        have hu1 : U (laplace T) lamL 0 < 1 := by simpa [U] using laplace_lt_one T hlp
+        have hanti : Antitone (U (laplace T) lamL) := fun i j hij =>
+          laplace_anti T (mul_nonneg (Nat.cast_nonneg _) hlp.le) (mul_le_mul_of_nonneg_right (by exact_mod_cast Nat.add_le_add_right hij 1) hlp.le)
+        have hε1 : U (laplace T) lamL 0 - U (laplace T) lamL 1 ≤ εF lamL := by
+          have h2 := one_sub_laplace_mul_le T 2 hlp.le
+          have hu0e : U (laplace T) lamL 0 = laplace T lamL := by simp [U]
+          have hu1e : U (laplace T) lamL 1 = laplace T (2 * lamL) := by simp [U]
+          rw [hu0e, hu1e]; simp only [Nat.cast_ofNat] at h2; dsimp [εF]; linarith
+        have htl_u := tail_w_le hu hu1 hanti (show 1 - U (laplace T) lamL 0 ≤ εF lamL by
+          have hu0e : U (laplace T) lamL 0 = laplace T lamL := by simp [U]
+          rw [hu0e]) hε1 m
+        let v : ℕ → ℝ := fun j => 1 - pF lamL + pF lamL * U (laplace T) lamL j
+        have hv : ∀ j, 0 < v j := fun j => add_pos_of_nonneg_of_pos (by linarith [hs.2.2.2, hs.1.2]) (mul_pos hs.2.2.1 (hu j))
+        have hv1 : v 0 < 1 := by dsimp [v]; nlinarith [hs.2.2.1, hu1]
+        have hvanti : Antitone v := fun i j hij => by dsimp [v]; nlinarith [hs.2.2.1, hanti hij]
+        have hp1 : pF lamL < 1 := hs.2.2.2.trans hs.1.2
+        have hεnn : 0 ≤ εF lamL := by dsimp [εF]; linarith [laplace_lt_one T hlp]
+        have htl_v := tail_w_le hv hv1 hvanti
+          (show 1 - v 0 ≤ εF lamL by
+            have he : 1 - v 0 = pF lamL * εF lamL := by dsimp [v, εF, U]; ring
+            rw [he]; exact mul_le_of_le_one_left hεnn hp1.le)
+          (show v 0 - v 1 ≤ εF lamL by
+            have he : v 0 - v 1 = pF lamL * (U (laplace T) lamL 0 - U (laplace T) lamL 1) := by dsimp [v]; ring
+            rw [he]
+            calc pF lamL * (U (laplace T) lamL 0 - U (laplace T) lamL 1)
+                ≤ 1 * εF lamL := mul_le_mul hp1.le hε1 (by linarith [hanti (Nat.zero_le 1)]) zero_le_one
+              _ = εF lamL := one_mul _) m
+        have hsumD_le : ∑ j ∈ Ico 2 (m + 1), (j : ℝ) * (w (U (laplace T) lamL) m j * (πF lamL) ^ (j + 1)) ≤
+            (3 / 2 : ℝ) * (m : ℝ) ^ 3 * εF lamL ^ 2 := by
+          calc _ ≤ ∑ j ∈ Ico 2 (m + 1), (m : ℝ) * w (U (laplace T) lamL) m j :=
+                sum_le_sum fun j hj => by
+                  have hjm : j ≤ m := Nat.le_of_lt_succ (mem_Ico.mp hj).2
+                  have hw := (w_pos hu hu1 hanti hjm).le
+                  have hp : (πF lamL) ^ (j + 1) ≤ 1 := pow_le_one₀ hs.1.1.le hs.1.2.le
+                  have hjr : (j : ℝ) ≤ m := by exact_mod_cast hjm
+                  calc (j : ℝ) * (w (U (laplace T) lamL) m j * (πF lamL) ^ (j + 1))
+                      ≤ (j : ℝ) * w (U (laplace T) lamL) m j :=
+                        mul_le_mul_of_nonneg_left (mul_le_of_le_one_right hw hp) (Nat.cast_nonneg j)
+                    _ ≤ (m : ℝ) * w (U (laplace T) lamL) m j := mul_le_mul_of_nonneg_right hjr hw
+            _ = (m : ℝ) * ∑ j ∈ Ico 2 (m + 1), w (U (laplace T) lamL) m j := (mul_sum ..).symm
+            _ ≤ (m : ℝ) * ((3 / 2 : ℝ) * (m : ℝ) * ((m : ℝ) - 1) * εF lamL ^ 2) :=
+                mul_le_mul_of_nonneg_left htl_u (Nat.cast_nonneg m)
+            _ ≤ (3 / 2 : ℝ) * (m : ℝ) ^ 3 * εF lamL ^ 2 := by
+                have hεsq : 0 ≤ εF lamL ^ 2 := sq_nonneg _
+                have hmc : (m : ℝ) * ((m : ℝ) * ((m : ℝ) - 1)) ≤ (m : ℝ) ^ 3 := by
+                  have hsub : (m : ℝ) - 1 ≤ (m : ℝ) := by linarith
+                  calc (m : ℝ) * ((m : ℝ) * ((m : ℝ) - 1))
+                      ≤ (m : ℝ) * ((m : ℝ) * (m : ℝ)) :=
+                        mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hsub (Nat.cast_nonneg m)) (Nat.cast_nonneg m)
+                    _ = (m : ℝ) ^ 3 := by ring
+                calc (m : ℝ) * ((3 / 2 : ℝ) * (m : ℝ) * ((m : ℝ) - 1) * εF lamL ^ 2)
+                    = (3 / 2 : ℝ) * εF lamL ^ 2 * ((m : ℝ) * ((m : ℝ) * ((m : ℝ) - 1))) := by ring
+                  _ ≤ (3 / 2 : ℝ) * εF lamL ^ 2 * (m : ℝ) ^ 3 :=
+                      mul_le_mul_of_nonneg_left hmc (by positivity)
+                  _ = (3 / 2 : ℝ) * (m : ℝ) ^ 3 * εF lamL ^ 2 := by ring
+        have hsumU_le : ∑ j ∈ Ico 2 (m + 1), (j : ℝ) * vw (U (laplace T) lamL) m (1 - pF lamL) j ≤
+            (3 / 2 : ℝ) * (m : ℝ) ^ 3 * εF lamL ^ 2 := by
+          calc _ ≤ ∑ j ∈ Ico 2 (m + 1), (m : ℝ) * w v m j :=
+                sum_le_sum fun j hj => by
+                  have hjm : j ≤ m := Nat.le_of_lt_succ (mem_Ico.mp hj).2
+                  have hw := (w_pos hv hv1 hvanti hjm).le
+                  rw [vw_eq, sub_sub_cancel]
+                  have hjr : (j : ℝ) ≤ m := by exact_mod_cast hjm
+                  have hvw_le : pF lamL * w v m j ≤ w v m j := mul_le_of_le_one_left hw hp1.le
+                  calc (j : ℝ) * (pF lamL * w v m j)
+                      ≤ (j : ℝ) * w v m j := mul_le_mul_of_nonneg_left hvw_le (Nat.cast_nonneg j)
+                    _ ≤ (m : ℝ) * w v m j := mul_le_mul_of_nonneg_right hjr hw
+            _ = (m : ℝ) * ∑ j ∈ Ico 2 (m + 1), w v m j := (mul_sum ..).symm
+            _ ≤ (m : ℝ) * ((3 / 2 : ℝ) * (m : ℝ) * ((m : ℝ) - 1) * εF lamL ^ 2) :=
+                mul_le_mul_of_nonneg_left htl_v (Nat.cast_nonneg m)
+            _ ≤ (3 / 2 : ℝ) * (m : ℝ) ^ 3 * εF lamL ^ 2 := by
+                have hεsq : 0 ≤ εF lamL ^ 2 := sq_nonneg _
+                have hmc : (m : ℝ) * ((m : ℝ) * ((m : ℝ) - 1)) ≤ (m : ℝ) ^ 3 := by
+                  have hsub : (m : ℝ) - 1 ≤ (m : ℝ) := by linarith
+                  calc (m : ℝ) * ((m : ℝ) * ((m : ℝ) - 1))
+                      ≤ (m : ℝ) * ((m : ℝ) * (m : ℝ)) :=
+                        mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hsub (Nat.cast_nonneg m)) (Nat.cast_nonneg m)
+                    _ = (m : ℝ) ^ 3 := by ring
+                calc (m : ℝ) * ((3 / 2 : ℝ) * (m : ℝ) * ((m : ℝ) - 1) * εF lamL ^ 2)
+                    = (3 / 2 : ℝ) * εF lamL ^ 2 * ((m : ℝ) * ((m : ℝ) * ((m : ℝ) - 1))) := by ring
+                  _ ≤ (3 / 2 : ℝ) * εF lamL ^ 2 * (m : ℝ) ^ 3 :=
+                      mul_le_mul_of_nonneg_left hmc (by positivity)
+                  _ = (3 / 2 : ℝ) * (m : ℝ) ^ 3 * εF lamL ^ 2 := by ring
+        have hsumD_nn : 0 ≤ ∑ j ∈ Ico 2 (m + 1), (j : ℝ) * (w (U (laplace T) lamL) m j * (πF lamL) ^ (j + 1)) :=
+          sum_nonneg fun j hj => by
+            have := (w_pos hu hu1 hanti (show j ≤ m by have := (mem_Ico.mp hj).2; omega)).le
+            have := hs.1.1; positivity
+        have hsumU_nn : 0 ≤ ∑ j ∈ Ico 2 (m + 1), (j : ℝ) * vw (U (laplace T) lamL) m (1 - pF lamL) j :=
+          sum_nonneg fun j hj => by
+            rw [vw_eq, sub_sub_cancel]
+            have := (w_pos hv hv1 hvanti (show j ≤ m by have := (mem_Ico.mp hj).2; omega)).le
+            have := hs.2.2.1; positivity
+        have hdiff_split : ∑ j ∈ Ico 2 (m + 1),
+            (j : ℝ) * (w (U (laplace T) lamL) m j * (πF lamL) ^ (j + 1) -
+              vw (U (laplace T) lamL) m (1 - pF lamL) j) =
+            (∑ j ∈ Ico 2 (m + 1), (j : ℝ) * (w (U (laplace T) lamL) m j * (πF lamL) ^ (j + 1))) -
+            (∑ j ∈ Ico 2 (m + 1), (j : ℝ) * vw (U (laplace T) lamL) m (1 - pF lamL) j) := by
+          rw [← sum_sub_distrib]; exact sum_congr rfl fun j _ => by ring
+        rw [norm_mul, Real.norm_of_nonneg (M.nonneg m), norm_div, Real.norm_of_nonneg (sq_nonneg _), hdiff_split]
+        have habs : |(∑ j ∈ Ico 2 (m + 1), (j : ℝ) * (w (U (laplace T) lamL) m j * (πF lamL) ^ (j + 1))) -
+            (∑ j ∈ Ico 2 (m + 1), (j : ℝ) * vw (U (laplace T) lamL) m (1 - pF lamL) j)| ≤
+            3 * (m : ℝ) ^ 3 * εF lamL ^ 2 := by
+          rw [abs_le]; constructor <;> linarith
+        have hεb := hε_le lamL hlam
+        have hεnn : 0 ≤ εF lamL := by dsimp [εF]; linarith [laplace_lt_one T hlam]
+        have hdiv : ‖(∑ j ∈ Ico 2 (m + 1), (j : ℝ) * (w (U (laplace T) lamL) m j * (πF lamL) ^ (j + 1))) -
+            (∑ j ∈ Ico 2 (m + 1), (j : ℝ) * vw (U (laplace T) lamL) m (1 - pF lamL) j)‖ / lamL ^ 2 ≤
+            3 * (m : ℝ) ^ 3 * mean T ^ 2 := by
+          rw [Real.norm_eq_abs, div_le_iff₀ (sq_pos_of_pos hlam)]
+          calc _ ≤ 3 * (m : ℝ) ^ 3 * εF lamL ^ 2 := habs
+            _ ≤ 3 * (m : ℝ) ^ 3 * (lamL * mean T) ^ 2 := by gcongr
+            _ = 3 * (m : ℝ) ^ 3 * mean T ^ 2 * lamL ^ 2 := by ring
+        calc M.pmf m * (‖_‖ / lamL ^ 2)
+            ≤ M.pmf m * (3 * (m : ℝ) ^ 3 * mean T ^ 2) := mul_le_mul_of_nonneg_left hdiv (M.nonneg m)
+          _ = (m : ℝ) ^ 3 * M.pmf m * (3 * mean T ^ 2) := by ring
+    simp only [tsum_zero] at hdom
+    exact hdom.congr' (by filter_upwards [self_mem_nhdsWithin] with lamL hlam; exact (hsum_div lamL hlam).symm)
+  -- Assemble `(1 - mixedRU (1 - pF)) / lamL^2 → 2 * B * (mean T)^2 * B⁻¹^2 * (1 - B⁻¹) * (E[M] - Var(M))`
+  have hdiff_lim : Tendsto (fun lamL =>
+      (1 - mixedRU M (laplace T) (mean T) lamL lamG (1 - pF lamL)) / lamL ^ 2)
+      (nhdsWithin 0 (Set.Ioi 0)) (nhds (2 * mean T ^ 2 * B⁻¹ * (1 - B⁻¹) * (meanM M - varM M))) := by
+    have hcomb := (hD1U1_lim.add htail_lim).const_mul B
+    have hval : B * (2 * mean T ^ 2 * B⁻¹ ^ 2 * (1 - B⁻¹) * (meanM M - varM M) + 0) =
+        2 * mean T ^ 2 * B⁻¹ * (1 - B⁻¹) * (meanM M - varM M) := by field_simp [hBpos.ne']; ring
+    rw [hval] at hcomb
+    exact hcomb.congr' (by
+      filter_upwards [self_mem_nhdsWithin] with lamL hlam
+      have hlp : 0 < lamL := hlam
+      have hs := hπF_spec lamL hlp
+      exact (small_lamL_split_eq M T hlp hg hs.1 hs.2.1 rfl hs.2.2.1 hs.2.2.2).symm)
+  constructor
+  · intro hover
+    have hneg : 2 * mean T ^ 2 * B⁻¹ * (1 - B⁻¹) * (meanM M - varM M) < 0 := by
+      have hfac : 0 < 2 * mean T ^ 2 * B⁻¹ * (1 - B⁻¹) :=
+        mul_pos (mul_pos (mul_pos (by norm_num) (sq_pos_of_pos T.mean_pos)) hBinv0) (by linarith)
+      nlinarith
+    filter_upwards [(tendsto_order.mp hdiff_lim).2 0 hneg, self_mem_nhdsWithin] with lamL hlt hlam
+    have hlp : 0 < lamL := hlam
+    have hpos : 0 < lamL ^ 2 := sq_pos_of_pos hlp
+    have h1lt : 1 < mixedRU M (laplace T) (mean T) lamL lamG (1 - pF lamL) := by
+      have := (div_neg_iff.mp hlt).resolve_left (fun h => by linarith [h.2]); linarith [this.1]
+    obtain ⟨hC, κHat, πHat, hChyp, hKhyp, hp0, hpπ, hzmem, _, hlt_b⟩ := hex lamL hlp
+    have hπeq' : πHat = πF lamL := by
+      have hs := hπF_spec lamL hlp
+      rcases lt_trichotomy πHat (πF lamL) with h | h | h
+      · have := mixedRDI_strictMono_fin M T hlp hg hKhyp.2.1.1.le h hs.1.2.le; rw [hKhyp.2.2.2.2.1, hs.2.1] at this; linarith
+      · exact h
+      · have := mixedRDI_strictMono_fin M T hlp hg hs.1.1.le h hKhyp.2.1.2.le; rw [hKhyp.2.2.2.2.1, hs.2.1] at this; linarith
+    refine ⟨hC, κHat, πHat, hChyp, hKhyp, hzmem, hlt_b ?_⟩
+    rwa [hπeq']
+  · intro hunder
+    have hpos_lim : 0 < 2 * mean T ^ 2 * B⁻¹ * (1 - B⁻¹) * (meanM M - varM M) := by
+      have hfac : 0 < 2 * mean T ^ 2 * B⁻¹ * (1 - B⁻¹) :=
+        mul_pos (mul_pos (mul_pos (by norm_num) (sq_pos_of_pos T.mean_pos)) hBinv0) (by linarith)
+      nlinarith
+    filter_upwards [(tendsto_order.mp hdiff_lim).1 0 hpos_lim, self_mem_nhdsWithin] with lamL hgt hlam
+    have hlp : 0 < lamL := hlam
+    have hpos : 0 < lamL ^ 2 := sq_pos_of_pos hlp
+    have hlt1 : mixedRU M (laplace T) (mean T) lamL lamG (1 - pF lamL) < 1 := by
+      have := (div_pos_iff.mp hgt).resolve_right (fun h => by linarith [h.2]); linarith [this.1]
+    obtain ⟨hC, κHat, πHat, hChyp, hKhyp, hp0, hpπ, hzmem, hgt_b, _⟩ := hex lamL hlp
+    have hπeq' : πHat = πF lamL := by
+      have hs := hπF_spec lamL hlp
+      rcases lt_trichotomy πHat (πF lamL) with h | h | h
+      · have := mixedRDI_strictMono_fin M T hlp hg hKhyp.2.1.1.le h hs.1.2.le; rw [hKhyp.2.2.2.2.1, hs.2.1] at this; linarith
+      · exact h
+      · have := mixedRDI_strictMono_fin M T hlp hg hs.1.1.le h hKhyp.2.1.2.le; rw [hKhyp.2.2.2.2.1, hs.2.1] at this; linarith
+    refine ⟨hC, κHat, πHat, hChyp, hKhyp, hzmem, hgt_b ?_⟩
+    rwa [hπeq']
+
+/-- Finite third moment and `varM (negbinLaw r b) = r * b * (1 + b) > r * b = meanM (negbinLaw r b)`. -/
+lemma negbin_summable_cube {r b : ℝ} (hr : 0 < r) (hb : 0 < b) :
+    Summable (fun m : ℕ => (m : ℝ) ^ 3 * (negbinLaw r b hr hb).pmf m) := by
+  have h1 : 0 < 1 + b := by linarith
+  have hy : |b / (1 + b)| < 1 := by rw [abs_of_pos (by positivity), div_lt_one h1]; linarith
+  refine (summable_nat_add_iff 3).mp ?_
+  have hfact : ∀ s : ℝ, 0 < s →
+      Summable (fun m : ℕ => pochR s m * (b / (1 + b)) ^ m) := fun s _ =>
+    (hasSum_pochR (r := s) hy).summable
+  have h3_eq : (fun m : ℕ => ((m + 3 : ℕ) : ℝ) * ((m + 2 : ℕ) : ℝ) * ((m + 1 : ℕ) : ℝ) *
+      (negbinLaw r b hr hb).pmf (m + 3)) =
+      fun m : ℕ => (1 + b) ^ (-r) * (r * (r + 1) * (r + 2) * (b / (1 + b)) ^ 3) *
+        (pochR (r + 3) m * (b / (1 + b)) ^ m) := by
+    ext m
+    have hp := pochR_add r 3 m
+    have hc : ((m + 3).choose 3 : ℝ) * 6 = ((m + 3 : ℕ) : ℝ) * ((m + 2 : ℕ) : ℝ) * ((m + 1 : ℕ) : ℝ) := by
+      have hdesc : (m + 3).choose 3 * Nat.factorial 3 = (m + 3).descFactorial 3 := by
+        rw [Nat.descFactorial_eq_factorial_mul_choose, mul_comm]
+      have hd : (m + 3).descFactorial 3 = (m + 3) * (m + 2) * (m + 1) := by
+        simp [Nat.descFactorial_succ, Nat.descFactorial_zero]; ring
+      rw [hd] at hdesc
+      have h6 : Nat.factorial 3 = 6 := by decide
+      rw [h6] at hdesc
+      exact_mod_cast hdesc
+    have hp3 : pochR r 3 * 6 = r * (r + 1) * (r + 2) := by
+      simp [pochR, prod_range_succ, Nat.factorial]
+    dsimp [negbinLaw]; rw [pow_add (b / (1 + b)) m 3]
+    have hkey : pochR r (m + 3) * (((m + 3 : ℕ) : ℝ) * ((m + 2 : ℕ) : ℝ) * ((m + 1 : ℕ) : ℝ)) =
+        r * (r + 1) * (r + 2) * pochR (r + 3) m := by
+      have hp' : pochR r (m + 3) * ((m + 3).choose 3 : ℝ) = pochR r 3 * pochR (r + 3) m := by
+        simpa using hp
+      linear_combination 6 * hp' - pochR r (m + 3) * hc + pochR (r + 3) m * hp3
+    linear_combination ((1 + b) ^ (-r) * (b / (1 + b)) ^ m * (b / (1 + b)) ^ 3) * hkey
+  have hs_fall : Summable (fun m : ℕ => ((m + 3 : ℕ) : ℝ) * ((m + 2 : ℕ) : ℝ) * ((m + 1 : ℕ) : ℝ) *
+      (negbinLaw r b hr hb).pmf (m + 3)) := by
+    rw [h3_eq]; exact (hfact (r + 3) (by linarith)).mul_left _
+  refine Summable.of_nonneg_of_le (fun m => by have := (negbinLaw r b hr hb).nonneg (m + 3); positivity)
+    (fun m => ?_) (hs_fall.mul_left 9)
+  have hm : ((m + 3 : ℕ) : ℝ) ^ 3 ≤ 9 * (((m + 3 : ℕ) : ℝ) * ((m + 2 : ℕ) : ℝ) * ((m + 1 : ℕ) : ℝ)) := by
+    have hm0 : (0 : ℝ) ≤ m := Nat.cast_nonneg m
+    have h1 : (m : ℝ) + 3 ≤ 3 * ((m : ℝ) + 2) := by linarith
+    have h2 : (m : ℝ) + 3 ≤ 3 * ((m : ℝ) + 1) := by linarith
+    push_cast
+    calc ((m : ℝ) + 3) ^ 3 = ((m : ℝ) + 3) * ((m : ℝ) + 3) * ((m : ℝ) + 3) := by ring
+      _ ≤ ((m : ℝ) + 3) * (3 * ((m : ℝ) + 2)) * (3 * ((m : ℝ) + 1)) :=
+          mul_le_mul (mul_le_mul_of_nonneg_left h1 (by linarith)) h2 (by linarith) (by positivity)
+      _ = 9 * (((m : ℝ) + 3) * ((m : ℝ) + 2) * ((m : ℝ) + 1)) := by ring
+  have hpmf := (negbinLaw r b hr hb).nonneg (m + 3)
+  nlinarith
+
+lemma negbin_overdispersed {r b : ℝ} (hr : 0 < r) (hb : 0 < b) :
+    meanM (negbinLaw r b hr hb) < varM (negbinLaw r b hr hb) := by
+  set M := negbinLaw r b hr hb
+  have h3 := negbin_summable_cube hr hb
+  have h2 : Summable (fun m : ℕ => (m : ℝ) ^ 2 * M.pmf m) :=
+    Summable.of_nonneg_of_le (fun m => mul_nonneg (sq_nonneg _) (M.nonneg m)) (fun m => by
+      cases m with
+      | zero => simp
+      | succ m =>
+        have : (1 : ℝ) ≤ (m + 1 : ℕ) := by exact_mod_cast Nat.succ_pos m
+        exact mul_le_mul_of_nonneg_right (by nlinarith) (M.nonneg _)) h3
+  have hsub := meanM_sub_varM M h2
+  have hm := negbin_meanM hr hb
+  have h1 : 0 < 1 + b := by linarith
+  have hy : |b / (1 + b)| < 1 := by rw [abs_of_pos (by positivity), div_lt_one h1]; linarith
+  have hfact2 : factM2 M = r * (r + 1) * b ^ 2 := by
+    have hs : Summable (fun m : ℕ => (m : ℝ) * ((m : ℝ) - 1) * M.pmf m) :=
+      (h2.sub M.summable_mean).congr fun m => by ring
+    unfold factM2
+    rw [← hs.sum_add_tsum_nat_add 2]
+    rw [sum_range_succ, sum_range_one]
+    simp only [Nat.cast_zero, zero_mul, Nat.cast_one, sub_self, mul_zero, zero_add]
+    have heq : (fun m : ℕ => ((m + 2 : ℕ) : ℝ) * (((m + 2 : ℕ) : ℝ) - 1) * M.pmf (m + 2)) =
+        fun m : ℕ => (1 + b) ^ (-r) * (r * (r + 1) * (b / (1 + b)) ^ 2) *
+          (pochR (r + 2) m * (b / (1 + b)) ^ m) := by
+      ext m
+      have hp := pochR_add r 2 m
+      have hc : ((m + 2).choose 2 : ℝ) * 2 = ((m + 2 : ℕ) : ℝ) * ((m + 1 : ℕ) : ℝ) := by
+        have hdesc : (m + 2).choose 2 * Nat.factorial 2 = (m + 2).descFactorial 2 := by
+          rw [Nat.descFactorial_eq_factorial_mul_choose, mul_comm]
+        have hd : (m + 2).descFactorial 2 = (m + 2) * (m + 1) := by
+          simp [Nat.descFactorial_succ, Nat.descFactorial_zero]; ring
+        rw [hd] at hdesc
+        have h2 : Nat.factorial 2 = 2 := by decide
+        rw [h2] at hdesc
+        exact_mod_cast hdesc
+      have hp2 : pochR r 2 * 2 = r * (r + 1) := by
+        simp [pochR, prod_range_succ, Nat.factorial]
+      dsimp [M, negbinLaw]; rw [pow_add (b / (1 + b)) m 2]
+      have hkey : pochR r (m + 2) * ((m + 2 : ℕ) : ℝ) * (((m + 2 : ℕ) : ℝ) - 1) =
+          r * (r + 1) * pochR (r + 2) m := by
+        have hm1 : ((m + 2 : ℕ) : ℝ) - 1 = ((m + 1 : ℕ) : ℝ) := by push_cast; ring
+        have hp' : pochR r (m + 2) * ((m + 2).choose 2 : ℝ) = pochR r 2 * pochR (r + 2) m := by
+          simpa using hp
+        rw [hm1]
+        linear_combination 2 * hp' - pochR r (m + 2) * hc + pochR (r + 2) m * hp2
+      linear_combination ((1 + b) ^ (-r) * (b / (1 + b)) ^ m * (b / (1 + b)) ^ 2) * hkey
+    rw [heq, tsum_mul_left, (hasSum_pochR (r := r + 2) hy).tsum_eq]
+    have e : 1 - b / (1 + b) = (1 + b)⁻¹ := by field_simp; ring
+    rw [e, Real.inv_rpow h1.le, ← Real.rpow_neg h1.le, neg_neg]
+    have hpow : (1 + b) ^ (-r) * (1 + b) ^ (r + 2) = (1 + b) ^ 2 := by
+      rw [← Real.rpow_add h1]; norm_cast; norm_num
+    calc (1 + b) ^ (-r) * (r * (r + 1) * (b / (1 + b)) ^ 2) * (1 + b) ^ (r + 2)
+        = r * (r + 1) * b ^ 2 / (1 + b) ^ 2 * ((1 + b) ^ (-r) * (1 + b) ^ (r + 2)) := by
+          rw [div_pow]; ring
+      _ = r * (r + 1) * b ^ 2 / (1 + b) ^ 2 * (1 + b) ^ 2 := by rw [hpow]
+      _ = r * (r + 1) * b ^ 2 := by field_simp
+  rw [hm, hfact2] at hsub
+  linarith [show 0 < r * b ^ 2 by positivity]
+
+/-- **Theorem (Complete Negative Binomial phase transition for all `r > 1`)**:
+for EVERY `r > 1`, `b > 0`, `T : InfectiousPeriod` (no moment assumption beyond finite mean,
+no assumption `P(T_I = 0) = 0`), and `λ_G > 0` with `λ_G * E[T_I] > 1`:
+- `h̃_D(λ_L) < h_C(λ_L)` for all sufficiently small `λ_L > 0`, AND
+- `h_C(λ_L) < h̃_D(λ_L)` for all sufficiently large `λ_L`.
+
+Together with `negbin_le_one_hd_lt_hc` (`0 < r ≤ 1`: `h̃_D < h_C` for ALL `λ_L > 0`) and
+`negbin_one_limit_eq` (`r = 1`: gap `→ 0` as `λ_L → ∞`), this closes the entire `(r, b, λ_L)`
+asymptotic phase diagram of the Negative Binomial housemate family. -/
+theorem negbin_gt_one_phase_transition {r b : ℝ} (hr : 1 < r) (hb : 0 < b)
+    (T : InfectiousPeriod) {lamG : ℝ} (hg : 0 < lamG) (hB : 1 < lamG * mean T) :
+    let M := negbinLaw r b (by linarith) hb
+    (∀ᶠ lamL in nhdsWithin 0 (Set.Ioi 0), MixedHerdLt M (laplace T) (mean T) lamL lamG) ∧
+    (∀ᶠ lamL in atTop, MixedHerdGt M (laplace T) (mean T) lamL lamG) := by
+  intro M
+  have hr0 : 0 < r := by linarith
+  refine ⟨(small_lamL_dispersion_dichotomy M (negbin_summable_cube hr0 hb) T hg hB).1
+      (negbin_overdispersed hr0 hb),
+    large_lamL_negbin_gt hr hb T hg (by
+      have hq1 := zeroMass_lt_one T
+      have : 0 < (1 - zeroMass T) * r * b := by positivity
+      nlinarith)⟩
+
+end Bio.HouseholdMixed
