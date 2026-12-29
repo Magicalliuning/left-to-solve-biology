@@ -650,6 +650,21 @@ theorem steady_finset_card_le_three {n : ℕ} (M : RealModel n)
     have : T ⊆ {M.r} := fun x hx => Finset.mem_singleton.mpr (huniq x hx)
     exact le_trans (Finset.card_le_card this) (by simp)
 
+/-- `encard ≤ 3` (and finiteness) version of `steady_finset_card_le_three`:
+for every real-exponent model with `|b i - a i| ∈ {0} ∪ [1, ∞)`, the full set of
+positive steady states is finite and has `encard ≤ 3`. -/
+theorem steady_finite_and_encard_le_three {n : ℕ} (M : RealModel n)
+    (hgap : ∀ i, M.b i = M.a i ∨ 1 ≤ |M.b i - M.a i|) :
+    {x | M.steady x}.Finite ∧ {x | M.steady x}.encard ≤ 3 := by
+  have hfin : {x | M.steady x}.Finite := by
+    by_contra hinf
+    rcases Set.Infinite.exists_subset_card_eq hinf 4 with ⟨T, hTsub, hTcard⟩
+    have hle := M.steady_finset_card_le_three hgap T (fun x hx => hTsub hx)
+    omega
+  refine ⟨hfin, ?_⟩
+  rw [← hfin.coe_toFinset, Set.encard_coe_eq_coe_finsetCard]
+  exact_mod_cast M.steady_finset_card_le_three hgap hfin.toFinset (fun x hx => hfin.mem_toFinset.mp hx)
+
 end RealModel
 end FeliuHelmerReal
 
